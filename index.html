@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SHMUP">
+<meta name="theme-color" content="#f28c28">
+<title>SHMUP</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root {
+    --orange: #f28c28;
+    --orange-dark: #c76a10;
+    --orange-ink: #4a2200;
+    --paper: #fdfcf8;
+    --paper-ink: #1d1d1b;
+    --paper-line: #d9d5c9;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%;
+    font-family: -apple-system, "Segoe UI", "Arial Hebrew", Arial, sans-serif;
+    overflow: hidden;
+    background: #222;
+    user-select: none; -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+
+  /* Both pages fill the screen; only one is visible at a time */
+  .page {
+    position: fixed; inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5vh;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  }
+  .page.active { display: flex; }
+  .page.flip-in { animation: flipIn .35s ease-out; }
+  @keyframes flipIn {
+    from { transform: perspective(900px) rotateY(-90deg); opacity: .4; }
+    to   { transform: perspective(900px) rotateY(0);      opacity: 1; }
+  }
+
+  .brand {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: .35em;
+    opacity: .55;
+    position: absolute;
+    top: max(14px, env(safe-area-inset-top));
+  }
+
+  /* Orange paper */
+  #orange {
+    color: var(--orange-ink);
+    background:
+      repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 2px, transparent 2px 5px),
+      radial-gradient(120% 90% at 30% 15%, #f7a24a 0%, var(--orange) 55%, #e07a14 100%);
+  }
+  #orange.tapped { animation: crumple .22s ease-out; }
+  @keyframes crumple {
+    0%   { transform: scale(1); filter: brightness(1); }
+    35%  { transform: scale(.985) rotate(-.4deg); filter: brightness(.93); }
+    100% { transform: scale(1) rotate(0); filter: brightness(1); }
+  }
+
+  /* White page */
+  #white {
+    color: var(--paper-ink);
+    background:
+      repeating-linear-gradient(0deg, transparent 0 39px, var(--paper-line) 39px 40px),
+      var(--paper);
+  }
+  #white::before {  /* margin line, like a notebook page */
+    content: ""; position: absolute; top: 0; bottom: 0; right: 14%;
+    width: 2px; background: rgba(210, 70, 70, .45);
+  }
+  .number {
+    font-size: min(48vw, 40vh);
+    font-weight: 900;
+    line-height: 1;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Big buttons */
+  .btn {
+    width: min(86vw, 420px);
+    min-height: 92px;
+    border: none;
+    border-radius: 22px;
+    font: inherit;
+    font-size: 30px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: transform .08s ease, box-shadow .08s ease;
+  }
+  .btn:active { transform: translateY(4px); box-shadow: none !important; }
+  .btn-primary { background: var(--orange-ink); color: #fff3e3; box-shadow: 0 6px 0 #1f0e00; }
+  .btn-secondary { background: rgba(255,255,255,.35); color: var(--orange-ink); border: 3px solid var(--orange-ink); box-shadow: 0 6px 0 rgba(74,34,0,.35); }
+  .btn-back { background: var(--orange); color: var(--orange-ink); box-shadow: 0 6px 0 var(--orange-dark); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page.flip-in, #orange.tapped { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<section id="orange" class="page active" aria-label="דף כתום">
+  <h1 class="brand">SHMUP</h1>
+  <button id="btn-press" class="btn btn-primary">לחצתי!</button>
+  <button id="btn-flip" class="btn btn-secondary">התקלתי!</button>
+</section>
+
+<section id="white" class="page" aria-label="דף לבן">
+  <h1 class="brand">SHMUP</h1>
+  <p id="number" class="number" aria-live="polite">1</p>
+  <button id="btn-back" class="btn btn-back">וואלק חזרנו</button>
+</section>
+
+<script>
+/* ============================================================
+   GAME LOGIC — no DOM access here. Add new rules/features here.
+   ============================================================ */
+const Game = (() => {
+  const MIN = 1, MAX = 13;
+  let count = MIN;
+
+  const next = n => (n >= MAX ? MIN : n + 1);
+
+  return {
+    reset()      { count = MIN; },
+    get count()  { return count; },
+    press()      { count = next(count); },      // לחצתי!   -> +1 (hidden)
+    peek()       { return count; },             // התקלתי!  -> no change
+    returnBack() { count = next(count); },      // וואלק חזרנו -> +1
+  };
+})();
+
+/* ============================================================
+   VIEW — all DOM / visuals live here. Calls into Game only.
+   ============================================================ */
+const View = (() => {
+  const $ = id => document.getElementById(id);
+  const orange = $('orange'), white = $('white'), num = $('number');
+
+  function show(page, animate) {
+    orange.classList.remove('active', 'flip-in');
+    white.classList.remove('active', 'flip-in');
+    page.classList.add('active');
+    if (animate) { void page.offsetWidth; page.classList.add('flip-in'); }
+  }
+
+  return {
+    showOrange(animate) { show(orange, animate); },
+    showWhite(n)        { num.textContent = n; show(white, true); },
+    pulse() {
+      orange.classList.remove('tapped');
+      void orange.offsetWidth;
+      orange.classList.add('tapped');
+      if (navigator.vibrate) navigator.vibrate(12);   // Android only; harmless elsewhere
+    },
+    bind(handlers) {
+      $('btn-press').addEventListener('click', handlers.onPress);
+      $('btn-flip').addEventListener('click', handlers.onFlip);
+      $('btn-back').addEventListener('click', handlers.onBack);
+    },
+  };
+})();
+
+/* ============================================================
+   WIRING — connects the view to the logic.
+   ============================================================ */
+function start() {
+  Game.reset();
+  View.showOrange(false);
+}
+
+View.bind({
+  onPress() { Game.press();      View.pulse(); },
+  onFlip()  {                    View.showWhite(Game.peek()); },
+  onBack()  { Game.returnBack(); View.showOrange(true); },
+});
+
+start();
+
+// Offline caching (only works when served over https, e.g. GitHub Pages)
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+// If the browser restores this page from its back/forward cache, treat it as a fresh open.
+window.addEventListener('pageshow', e => { if (e.persisted) start(); });
+</script>
+</body>
+</html>
