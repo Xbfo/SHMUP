@@ -18,6 +18,7 @@
     --paper: #fdfcf8;
     --paper-ink: #1d1d1b;
     --paper-line: #d9d5c9;
+    --alarm: #d9211b;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -29,7 +30,6 @@
     touch-action: manipulation;
   }
 
-  /* Both pages fill the screen; only one is visible at a time */
   .page {
     position: fixed; inset: 0;
     display: none;
@@ -70,6 +70,44 @@
     100% { transform: scale(1) rotate(0); filter: brightness(1); }
   }
 
+  /* Alarm / suspense: red screen, buttons hidden */
+  #orange.alarm, #orange.red {
+    background: var(--alarm);
+    color: #fff;
+  }
+  #orange.alarm .btn, #orange.red .btn { visibility: hidden; }
+  #orange.alarm { animation: alarmPulse .4s ease-in-out infinite; }
+  @keyframes alarmPulse {
+    0%, 100% { filter: brightness(1); }
+    50%      { filter: brightness(1.35); }
+  }
+
+  /* Warp canvas: the whole screen is drawn as a stretching, balloon-like surface */
+  #warp {
+    display: none;
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    z-index: 10;
+    pointer-events: none;
+  }
+  /* Fallback if WebGL is unavailable: the red screen itself swells */
+  #orange.swell { animation: swell 1.8s cubic-bezier(.45,.05,.55,.95) forwards; }
+  @keyframes swell {
+    0%   { transform: scale(1)    rotate(0);      border-radius: 0; }
+    30%  { transform: scale(1.12) rotate(-.6deg); border-radius: 12%; }
+    60%  { transform: scale(1.3)  rotate(.9deg);  border-radius: 28%; }
+    85%  { transform: scale(1.55) rotate(-1.2deg); border-radius: 42%; }
+    100% { transform: scale(1.8)  rotate(0);      border-radius: 50%; }
+  }
+
+  /* White flash on pop */
+  #flash {
+    position: fixed; inset: 0; background: #fff; opacity: 0;
+    z-index: 11; pointer-events: none;
+  }
+  #flash.go { animation: flash .45s ease-out; }
+  @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
+
   /* White page */
   #white {
     color: var(--paper-ink);
@@ -77,7 +115,7 @@
       repeating-linear-gradient(0deg, transparent 0 39px, var(--paper-line) 39px 40px),
       var(--paper);
   }
-  #white::before {  /* margin line, like a notebook page */
+  #white::before {
     content: ""; position: absolute; top: 0; bottom: 0; right: 14%;
     width: 2px; background: rgba(210, 70, 70, .45);
   }
@@ -87,6 +125,11 @@
     line-height: 1;
     margin: 0;
     font-variant-numeric: tabular-nums;
+  }
+  #white.pop .number { animation: popIn .5s cubic-bezier(.2,1.5,.4,1); }
+  @keyframes popIn {
+    from { transform: scale(.2); opacity: 0; }
+    to   { transform: scale(1);  opacity: 1; }
   }
 
   /* Big buttons */
@@ -107,7 +150,9 @@
   .btn-back { background: var(--orange); color: var(--orange-ink); box-shadow: 0 6px 0 var(--orange-dark); }
 
   @media (prefers-reduced-motion: reduce) {
-    .page.flip-in, #orange.tapped { animation: none; }
+    .page.flip-in, #orange.tapped, #orange.alarm, #white.pop .number { animation: none; }
+    #warp { display: none !important; }
+    #orange.swell { animation: none; }
   }
 </style>
 </head>
@@ -125,14 +170,21 @@
   <button id="btn-back" class="btn btn-back">וואלק חזרנו</button>
 </section>
 
+<canvas id="warp"></canvas>
+<div id="flash"></div>
+
 <script>
 /* ============================================================
-   GAME LOGIC — no DOM access here. Add new rules/features here.
+   CONFIG — timing of the flip sequence (seconds)
+   ============================================================ */
+const TIMING = { alarm: 0.8, inflate: 1.8 };   // pop happens at alarm + inflate
+
+/* ============================================================
+   GAME LOGIC — no DOM, no audio. Add new rules/features here.
    ============================================================ */
 const Game = (() => {
   const MIN = 1, MAX = 13;
   let count = MIN;
-
   const next = n => (n >= MAX ? MIN : n + 1);
 
   return {
@@ -145,11 +197,301 @@ const Game = (() => {
 })();
 
 /* ============================================================
-   VIEW — all DOM / visuals live here. Calls into Game only.
+   SOUND — everything is generated in code (Web Audio).
+   No audio files, no internet.
+   ============================================================ */
+const Sound = (() => {
+  let ctx = null, master = null, noiseBuf = null;
+
+  function unlock() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0.9;
+      master.connect(ctx.destination);
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return true;
+  }
+
+  // One shaped oscillator note. o: {type,f0,f1,t,dur,vol,filter:[type,freq,q],vib,depth}
+  function tone(o) {
+    const t0 = ctx.currentTime + (o.t || 0), dur = o.dur, vol = o.vol ?? 0.3;
+    const osc = ctx.createOscillator();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(o.f0, t0);
+    if (o.f1) osc.frequency.exponentialRampToValueAtTime(o.f1, t0 + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + Math.min(0.04, dur * 0.3));
+    g.gain.setValueAtTime(vol, t0 + dur * 0.65);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    let node = osc;
+    if (o.filter) {
+      const f = ctx.createBiquadFilter();
+      f.type = o.filter[0]; f.frequency.value = o.filter[1]; f.Q.value = o.filter[2] || 1;
+      osc.connect(f); node = f;
+    }
+    node.connect(g); g.connect(master);
+    if (o.vib) {
+      const l = ctx.createOscillator(), lg = ctx.createGain();
+      l.frequency.value = o.vib; lg.gain.value = o.depth || 10;
+      l.connect(lg); lg.connect(osc.frequency);
+      l.start(t0); l.stop(t0 + dur + 0.05);
+    }
+    osc.start(t0); osc.stop(t0 + dur + 0.05);
+  }
+
+  // Filtered noise (hiss / pop). o: {t,dur,vol,vEnd,ftype,f0,f1,q}
+  function noise(o) {
+    const t0 = ctx.currentTime + (o.t || 0), dur = o.dur;
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = o.ftype || 'bandpass'; f.Q.value = o.q || 1;
+    f.frequency.setValueAtTime(o.f0 || 1000, t0);
+    f.frequency.exponentialRampToValueAtTime(o.f1 || o.f0 || 1000, t0 + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(o.vol ?? 0.3, t0);
+    g.gain.exponentialRampToValueAtTime(o.vEnd ?? 0.0001, t0 + dur);
+    s.connect(f); f.connect(g); g.connect(master);
+    s.start(t0); s.stop(t0 + dur + 0.05);
+  }
+
+  /* ---------- Animals ---------- */
+  const animals = [
+    function moo() {
+      tone({ type:'sawtooth', f0:130, f1:185, dur:.35, vol:.35, filter:['lowpass',700,1], vib:5, depth:5 });
+      tone({ type:'sawtooth', f0:185, f1:105, t:.35, dur:.65, vol:.35, filter:['lowpass',700,1], vib:5, depth:5 });
+    },
+    function meow() {
+      tone({ type:'sawtooth', f0:450, f1:850, dur:.2, vol:.25, filter:['bandpass',1200,2] });
+      tone({ type:'sawtooth', f0:850, f1:480, t:.2, dur:.4, vol:.25, filter:['bandpass',1200,2] });
+    },
+    function woof() {
+      tone({ type:'sawtooth', f0:300, f1:140, dur:.14, vol:.45, filter:['lowpass',900,1] });
+      tone({ type:'sawtooth', f0:290, f1:130, t:.22, dur:.16, vol:.45, filter:['lowpass',900,1] });
+    },
+    function quack() {
+      tone({ type:'square', f0:540, f1:380, dur:.13, vol:.28, filter:['bandpass',1100,3] });
+      tone({ type:'square', f0:500, f1:350, t:.19, dur:.14, vol:.28, filter:['bandpass',1100,3] });
+    },
+    function rooster() {
+      tone({ type:'sawtooth', f0:500, f1:950, dur:.16, vol:.25, filter:['lowpass',2500,1] });
+      tone({ type:'sawtooth', f0:950, f1:880, t:.16, dur:.22, vol:.25, filter:['lowpass',2500,1], vib:20, depth:30 });
+      tone({ type:'sawtooth', f0:880, f1:480, t:.4, dur:.35, vol:.25, filter:['lowpass',2500,1], vib:18, depth:25 });
+    },
+    function sheep() {
+      tone({ type:'sawtooth', f0:380, f1:330, dur:.85, vol:.3, filter:['bandpass',900,1.5], vib:14, depth:28 });
+    },
+    function pig() {
+      for (const t of [0, .3]) {
+        tone({ type:'sawtooth', f0:220, f1:330, t, dur:.1, vol:.35, filter:['lowpass',1200,1] });
+        tone({ type:'sawtooth', f0:330, f1:150, t:t+.1, dur:.18, vol:.35, filter:['lowpass',1200,1] });
+      }
+    },
+    function chick() {
+      for (const t of [0, .12, .24]) tone({ f0:2200, f1:3200, t, dur:.08, vol:.15 });
+    },
+    function owl() {
+      tone({ f0:420, f1:380, dur:.35, vol:.4 });
+      tone({ f0:420, f1:370, t:.5, dur:.4, vol:.4 });
+    },
+    function frog() {
+      tone({ type:'sawtooth', f0:180, f1:160, dur:.4, vol:.35, filter:['lowpass',600,1], vib:28, depth:60 });
+    },
+  ];
+
+  // Shuffled "deck": every animal plays once before any repeats, never the same twice in a row.
+  // Independent of the counter, so it reveals nothing about the hidden number.
+  let deck = [], last = -1;
+  function drawIndex() {
+    if (!deck.length) {
+      deck = animals.map((_, i) => i);
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      if (deck[deck.length - 1] === last) [deck[0], deck[deck.length - 1]] = [deck[deck.length - 1], deck[0]];
+    }
+    last = deck.pop();
+    return last;
+  }
+
+  return {
+    unlock,
+    animal() {
+      if (!unlock()) return;
+      animals[drawIndex()]();
+    },
+    // Alarm -> inflating balloon -> pop, scheduled up front so it stays in sync with the visuals
+    flipSequence(T) {
+      if (!unlock()) return;
+      for (let i = 0; i < Math.round(T.alarm / 0.2); i++) {
+        tone({ type:'square', f0: i % 2 ? 700 : 950, t: i * 0.2, dur:.17, vol:.2, filter:['lowpass',3000,1] });
+      }
+      const t1 = T.alarm;
+      tone({ type:'sawtooth', f0:140, f1:900, t:t1, dur:T.inflate, vol:.12, filter:['lowpass',1800,1], vib:9, depth:20 });
+      noise({ t:t1, dur:T.inflate, vol:.02, vEnd:.18, ftype:'bandpass', f0:800, f1:4500, q:.8 });
+      const t2 = T.alarm + T.inflate;
+      noise({ t:t2, dur:.3, vol:.9, ftype:'lowpass', f0:7000, f1:400, q:.7 });
+      tone({ f0:170, f1:40, t:t2, dur:.28, vol:.8 });
+    },
+  };
+})();
+
+/* ============================================================
+   WARP — draws the red screen as a surface that bulges and stretches
+   like a balloon (WebGL, no libraries). Falls back to a CSS swell.
+   ============================================================ */
+const Warp = (() => {
+  const cv = document.getElementById('warp');
+  let gl = null, prog = null, tex = null, U = {};
+  let ready = false, failed = false, raf = 0, t0 = 0, T = null;
+
+  const VS = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+  const FS = `
+    precision highp float;
+    uniform sampler2D u_tex;
+    uniform float u_amt;     // 0..1 how inflated the surface is
+    uniform float u_time;
+    uniform float u_pulse;   // alarm brightness pulse
+    uniform vec2  u_res;
+    void main() {
+      vec2 p = gl_FragCoord.xy / u_res * 2.0 - 1.0;
+      float d = clamp(length(p) / 1.4142, 0.0, 1.0);
+      float shake = u_amt * u_amt;
+      vec2 w = vec2(sin(p.y * 5.0 + u_time * 14.0), sin(p.x * 5.0 + u_time * 11.0)) * 0.03 * shake;
+      float k = u_amt * (1.0 - d * d);          // centre stretches most, corners stay put
+      vec2 q = p * (1.0 - k) + w;
+      vec3 col = texture2D(u_tex, q * 0.5 + 0.5).rgb;
+
+      float z = sqrt(max(1.0 - d * d, 0.0));     // fake sphere normal
+      float spec = pow(max(0.0, 1.0 - length(p - vec2(-0.35, 0.4)) * 0.9), 3.0) * u_amt;
+      col *= mix(1.0, 0.55 + 0.45 * z, u_amt);   // darker toward the edges
+      col = mix(col, vec3(1.0, 0.78, 0.74), 0.3 * u_amt * u_amt);  // rubber gets thin and pale
+      col += spec * 0.55;                        // shiny highlight
+      col *= u_pulse;
+      gl_FragColor = vec4(col, 1.0);
+    }`;
+
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('shader');
+    return sh;
+  }
+
+  function setup() {
+    gl = cv.getContext('webgl', { alpha: false, antialias: false }) ||
+         cv.getContext('experimental-webgl');
+    if (!gl) return false;
+    prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'a');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    for (const n of ['u_tex', 'u_amt', 'u_time', 'u_pulse', 'u_res']) U[n] = gl.getUniformLocation(prog, n);
+    tex = gl.createTexture();
+    return true;
+  }
+
+  // The "projected" picture: red paper with a grid and SHMUP, so the warping is easy to see.
+  function makeTexture(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.direction = 'ltr';
+    g.fillStyle = '#d9211b'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 2;
+    for (let y = 0; y <= h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    for (let x = 0; x <= w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(255,255,255,.35)';
+    g.font = '800 ' + Math.round(w * 0.07) + 'px -apple-system, Arial, sans-serif';
+    for (let y = h * 0.06; y < h; y += h * 0.125) {
+      if (Math.abs(y - h / 2) > h * 0.1) g.fillText('SHMUP', w / 2, y);
+    }
+    g.fillStyle = 'rgba(255,255,255,.92)';
+    g.font = '900 ' + Math.round(w * 0.27) + 'px -apple-system, Arial, sans-serif';
+    g.fillText('SHMUP', w / 2, h / 2);
+    return c;
+  }
+
+  function frame(now) {
+    const e = (now - t0) / 1000;
+    let amt, pulse = 1;
+    if (e < T.alarm) {
+      amt = 0.10 * (e / T.alarm);
+      pulse = 1 + 0.22 * Math.sin((e / 0.4) * Math.PI * 2);
+    } else {
+      const t = Math.min(1, (e - T.alarm) / T.inflate);
+      amt = 0.10 + 0.84 * Math.pow(t, 1.7);   // slow start, then faster = suspense
+    }
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.uniform1f(U.u_amt, amt);
+    gl.uniform1f(U.u_time, e);
+    gl.uniform1f(U.u_pulse, pulse);
+    gl.uniform2f(U.u_res, cv.width, cv.height);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    raf = requestAnimationFrame(frame);
+  }
+
+  return {
+    // returns true if the warp is running, false if the caller should use the fallback
+    start(timing) {
+      if (failed) return false;
+      try {
+        if (!ready) { ready = setup(); if (!ready) { failed = true; return false; } }
+        T = timing;
+        const scale = Math.min(window.devicePixelRatio || 1, 2) * 0.75;
+        cv.width  = Math.max(64, Math.round(innerWidth * scale));
+        cv.height = Math.max(64, Math.round(innerHeight * scale));
+        const tw = 512, th = Math.max(256, Math.min(2048, Math.round(512 * innerHeight / innerWidth)));
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, makeTexture(tw, th));
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.uniform1i(U.u_tex, 0);
+        cv.style.display = 'block';
+        t0 = performance.now();
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(frame);
+        return true;
+      } catch (err) {
+        failed = true;
+        cv.style.display = 'none';
+        return false;
+      }
+    },
+    stop() {
+      cancelAnimationFrame(raf);
+      cv.style.display = 'none';
+    },
+  };
+})();
+
+/* ============================================================
+   VIEW — all DOM / visuals. Calls into Game only via wiring.
    ============================================================ */
 const View = (() => {
   const $ = id => document.getElementById(id);
-  const orange = $('orange'), white = $('white'), num = $('number');
+  const orange = $('orange'), white = $('white'), num = $('number'), flash = $('flash');
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function show(page, animate) {
     orange.classList.remove('active', 'flip-in');
@@ -158,14 +500,48 @@ const View = (() => {
     if (animate) { void page.offsetWidth; page.classList.add('flip-in'); }
   }
 
+  function clearEffects() {
+    Warp.stop();
+    orange.classList.remove('alarm', 'red', 'swell', 'tapped');
+    flash.classList.remove('go');
+    white.classList.remove('pop');
+  }
+
   return {
-    showOrange(animate) { show(orange, animate); },
-    showWhite(n)        { num.textContent = n; show(white, true); },
+    showOrange(animate) { clearEffects(); show(orange, animate); },
+    showWhite(n, pop) {
+      num.textContent = n;
+      clearEffects();
+      show(white, !pop);
+      if (pop) {
+        void white.offsetWidth; white.classList.add('pop');
+        flash.classList.add('go');
+        if (navigator.vibrate) navigator.vibrate([40, 30, 80]);
+      }
+    },
     pulse() {
       orange.classList.remove('tapped');
       void orange.offsetWidth;
       orange.classList.add('tapped');
-      if (navigator.vibrate) navigator.vibrate(12);   // Android only; harmless elsewhere
+      if (navigator.vibrate) navigator.vibrate(12);
+    },
+    // The screen turns red, then stretches like a balloon surface until it pops and shows the number
+    flipSequence(n, T) {
+      return new Promise(resolve => {
+        orange.classList.remove('tapped');
+        orange.classList.add('alarm');
+        const animated = !reducedMotion();
+        const warping = animated && Warp.start(T);
+        setTimeout(() => {
+          orange.classList.remove('alarm');
+          orange.classList.add('red');
+          if (animated && !warping) orange.classList.add('swell');   // fallback look
+        }, T.alarm * 1000);
+        setTimeout(() => {
+          this.showWhite(n, true);
+          resolve();
+        }, (T.alarm + T.inflate) * 1000);
+      });
     },
     bind(handlers) {
       $('btn-press').addEventListener('click', handlers.onPress);
@@ -176,17 +552,36 @@ const View = (() => {
 })();
 
 /* ============================================================
-   WIRING — connects the view to the logic.
+   WIRING — connects the view and sound to the logic.
    ============================================================ */
+let busy = false;   // locks all buttons during the flip sequence
+
 function start() {
+  busy = false;
   Game.reset();
   View.showOrange(false);
 }
 
 View.bind({
-  onPress() { Game.press();      View.pulse(); },
-  onFlip()  {                    View.showWhite(Game.peek()); },
-  onBack()  { Game.returnBack(); View.showOrange(true); },
+  onPress() {
+    if (busy) return;
+    Game.press();
+    Sound.animal();
+    View.pulse();
+  },
+  onFlip() {
+    if (busy) return;
+    busy = true;
+    const n = Game.peek();               // no change to the counter
+    Sound.flipSequence(TIMING);
+    View.flipSequence(n, TIMING).then(() => { busy = false; });
+  },
+  onBack() {
+    if (busy) return;
+    Sound.unlock();
+    Game.returnBack();
+    View.showOrange(true);
+  },
 });
 
 start();
