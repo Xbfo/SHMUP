@@ -213,26 +213,18 @@
     pointer-events: none; z-index: 9;
   }
 
-  /* ---------- Sound gate: "shmup?" on black, first tap plays the 4.5 s build-up ---------- */
+  /* ---------- Sound gate: "shmup?" on black. First tap: the black fades away over 4.5 s, revealing the rainbow ---------- */
   #gate {
     --gate: 4.5s;                         /* set from JS (GATE.total) */
     position: fixed; inset: 0; z-index: 40;
     direction: ltr; unicode-bidi: isolate;
     display: flex; align-items: center; justify-content: center;
     overflow: hidden; cursor: pointer;
-    background: #000;
+    background-color: #000;
   }
-  #gate.leaving { animation: gateOut .3s ease-in forwards; }
-  @keyframes gateOut { to { opacity: 0; } }
-  #gate-color {                           /* spinning rainbow that fades in = screen gets more colorful */
-    position: absolute; left: 50%; top: 50%;
-    width: 130vmax; height: 130vmax; margin: -65vmax 0 0 -65vmax;
-    background: conic-gradient(from 0deg, #ff2d55, #ff9500, #ffd60a, #30d158, #0a84ff, #bf5af2, #ff2d55);
-    opacity: 0;
-  }
-  #gate.go #gate-color { animation: gateColorIn var(--gate) ease-in forwards, gateSpin 2.4s linear infinite; }
-  @keyframes gateColorIn { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes gateSpin { to { transform: rotate(360deg); } }
+  #gate.go { animation: gateBlack var(--gate) ease-in forwards; }
+  @keyframes gateBlack { from { background-color: #000; } to { background-color: rgba(0,0,0,0); } }
+  #gate.leaving { opacity: 0; transition: opacity .3s ease-in; }
   #gate-text, #gate-bang {
     position: absolute; z-index: 2;
     font-family: var(--font-display); font-weight: 800; line-height: 1;
@@ -262,8 +254,9 @@
     direction: ltr; unicode-bidi: isolate;
     display: flex; align-items: center; justify-content: center;
     overflow: hidden; cursor: pointer;
-    background: radial-gradient(circle at 50% 50%, #ffb94f 0%, #f28c28 42%, #c4620c 100%);
+    background: transparent;            /* the rainbow layer inside draws the colors */
     --hole: 52vw;
+    --swirl: 1000ms; --spin: 6s;
   }
   #start.leaving { animation: startOut .4s ease-in forwards; }
   #start.primed .start-logo { animation-duration: .6s; }
@@ -283,6 +276,31 @@
   @keyframes raysPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
   @keyframes flickA { 0% { opacity: 1; } 50% { opacity: 0; } }
   @keyframes flickB { 0% { opacity: 0; } 50% { opacity: 1; } }
+
+  #rainbow {                              /* the same rainbow that the gate revealed, spinning slowly */
+    position: absolute; left: 50%; top: 50%;
+    width: 130vmax; height: 130vmax; margin: -65vmax 0 0 -65vmax;
+    background: conic-gradient(from 0deg, #ff2d55, #ff9500, #ffd60a, #30d158, #0a84ff, #bf5af2, #ff2d55);
+    animation: rainbowSpin var(--spin) linear infinite;
+  }
+  @keyframes rainbowSpin { to { transform: rotate(360deg); } }
+  #swirl { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* hidden while the "shmup?" gate plays, then fades in */
+  #start.pre .rays, #start.pre .start-inner { visibility: hidden; }
+  #start.enter .start-inner { animation: startIn .35s ease-out both; }
+  @keyframes startIn { from { opacity: 0; transform: scale(1.15); } to { opacity: 1; transform: scale(1); } }
+
+  /* second tap: everything swirls away down the middle, revealing the orange page */
+  #start.swirling #rainbow { visibility: hidden; }              /* the WebGL swirl draws the rainbow now */
+  #start.swirling .start-inner { animation: textSwirl var(--swirl) cubic-bezier(.55,0,.85,.4) forwards !important; }
+  #start.swirling .rays        { animation: raysSwirl var(--swirl) cubic-bezier(.55,0,.85,.4) forwards !important; }
+  @keyframes textSwirl { to { transform: rotate(630deg) scale(0); opacity: 0; filter: blur(6px); } }
+  @keyframes raysSwirl { to { transform: rotate(-420deg) scale(.15); opacity: 0; } }
+  /* fallback if WebGL is unavailable: the colour wheel itself spirals shut */
+  #start.swirling.swirl-css #rainbow { visibility: visible; animation: wheelOut var(--swirl) cubic-bezier(.55,0,.85,.4) forwards; }
+  @keyframes wheelOut { from { transform: rotate(0) scale(1); border-radius: 0; } to { transform: rotate(900deg) scale(0); border-radius: 50%; } }
+  #start.swirling { cursor: default; }
 
   .start-inner {
     position: relative; z-index: 1;
@@ -316,7 +334,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .page.flip-in, #orange.tapped, #orange.alarm, #btn-fat.squish { animation: none; }
-    .rays, .start-logo, .start-cta, #gate-color, #gate-text, #gate-bang { animation: none !important; }
+    .rays, .start-logo, .start-cta, #rainbow, #gate-text, #gate-bang { animation: none !important; }
     #rays-b { display: none; }
     #sparks { display: none; }
     #warp { display: none !important; }
@@ -327,12 +345,13 @@
 <body>
 
 <section id="gate" aria-label="shmup?">
-  <div id="gate-color"></div>
   <div id="gate-text">shmup?</div>
   <div id="gate-bang">SHMUP!</div>
 </section>
 
 <section id="start" aria-label="SHMUP">
+  <div id="rainbow"></div>
+  <canvas id="swirl"></canvas>
   <div id="rays-a" class="rays"></div>
   <div id="rays-b" class="rays"></div>
   <div class="start-inner">
@@ -398,6 +417,10 @@ const THEME_NEEDS_TAP = true;
 // total = length of the build-up; hold = pause on "SHMUP!" before the start screen; fade = crossfade out.
 const SOUND_GATE = true;
 const GATE = { total: 4.5, hold: 0.35, fade: 0.3 };
+
+// Second tap: the rainbow swirls away (ms). The rainbow spins once every RAINBOW_SECONDS.
+const SWIRL_MS = 1000;
+const RAINBOW_SECONDS = 6;
 const ENTER_GAIN = 0.8;
 
 /* ============================================================
@@ -843,6 +866,114 @@ const Warp = (() => {
 })();
 
 /* ============================================================
+   SWIRL — the rainbow is twisted into a vortex that collapses to the centre (WebGL, no libraries).
+   Draws the same rainbow as the CSS one, so the hand-over is seamless.
+   ============================================================ */
+const Swirl = (() => {
+  const cv = document.getElementById('swirl');
+  let gl = null, prog = null, U = {}, ready = false, failed = false, raf = 0, t0 = 0, dur = 1, phase0 = 0;
+
+  const VS = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+  const FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    uniform vec2  u_res;
+    uniform float u_t;       // 0..1 progress of the swirl
+    uniform float u_phase;   // current rotation of the rainbow (radians)
+    vec3 pal(int i) {
+      if (i == 1) return vec3(1.0, 0.584, 0.0);
+      if (i == 2) return vec3(1.0, 0.839, 0.039);
+      if (i == 3) return vec3(0.188, 0.820, 0.345);
+      if (i == 4) return vec3(0.039, 0.518, 1.0);
+      if (i == 5) return vec3(0.749, 0.353, 0.949);
+      return vec3(1.0, 0.176, 0.333);
+    }
+    vec3 rainbow(float a) {
+      float x = fract(a) * 6.0;
+      float fl = floor(x);
+      int i = int(fl);
+      return mix(pal(i), pal(i + 1), x - fl);
+    }
+    void main() {
+      vec2 p = (gl_FragCoord.xy - 0.5 * u_res) / (0.5 * length(u_res));   // screen corners are at r = 1
+      float r = length(p);
+      float ang = atan(p.x, p.y);                          // clockwise from the top, like a CSS conic-gradient
+      float twist = pow(u_t, 1.4) * 22.0 / (1.0 + 3.0 * r); // strongest near the middle: spiral arms
+      vec3 col = rainbow((ang - u_phase + twist) / 6.2831853);
+      float R = 1.5 * pow(1.0 - u_t, 1.15) * (1.0 + 0.09 * sin(ang * 3.0 + twist));   // visible radius shrinks to nothing
+      float alpha = 1.0 - smoothstep(R - 0.05, R, r);
+      col = mix(col, vec3(1.0), u_t * u_t * 0.45);         // brightens as it collapses
+      gl_FragColor = vec4(col * alpha, alpha);             // premultiplied
+    }`;
+
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('shader');
+    return sh;
+  }
+  function setup() {
+    gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false }) ||
+         cv.getContext('experimental-webgl');
+    if (!gl) return false;
+    prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'a');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    for (const n of ['u_res', 'u_t', 'u_phase']) U[n] = gl.getUniformLocation(prog, n);
+    return true;
+  }
+
+  function frame(now) {
+    const e = (now - t0) / 1000;
+    const t = Math.min(1, e * 1000 / dur);
+    const omega = 2 * Math.PI / RAINBOW_SECONDS;
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(U.u_res, cv.width, cv.height);
+    gl.uniform1f(U.u_t, t);
+    gl.uniform1f(U.u_phase, phase0 + omega * e * (1 + 3 * t));   // keeps spinning, faster and faster
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (t < 1) raf = requestAnimationFrame(frame);
+  }
+
+  return {
+    // phase = the rainbow's current rotation (radians); returns true if the swirl is running
+    start(phase, ms) {
+      if (failed) return false;
+      try {
+        if (!ready) { ready = setup(); if (!ready) { failed = true; return false; } }
+        const scale = Math.min(window.devicePixelRatio || 1, 2) * 0.75;
+        cv.width  = Math.max(64, Math.round(innerWidth * scale));
+        cv.height = Math.max(64, Math.round(innerHeight * scale));
+        phase0 = phase; dur = ms; t0 = performance.now();
+        cv.style.display = 'block';
+        cancelAnimationFrame(raf);
+        frame(t0);
+        raf = requestAnimationFrame(frame);
+        return true;
+      } catch (err) {
+        failed = true; cv.style.display = 'none';
+        return false;
+      }
+    },
+    stop() { cancelAnimationFrame(raf); cv.style.display = 'none'; },
+  };
+})();
+
+/* ============================================================
    SPARKS — burst of sparks flying off the לחצתי button (canvas, no libraries)
    ============================================================ */
 const Sparks = (() => {
@@ -914,6 +1045,8 @@ const View = (() => {
   let flashAnim = null;
   const startEl = $('start');
   const gateEl = $('gate');
+  const rainbowEl = $('rainbow');
+  startEl.style.setProperty('--spin', RAINBOW_SECONDS + 's');
 
   // Tap handler for a whole screen. touchend (not click) so iPhones allow sound; it cancels the
   // follow-up click so nothing underneath gets pressed.
@@ -986,7 +1119,8 @@ const View = (() => {
 
   return {
     showStart() {
-      startEl.classList.remove('leaving', 'primed');
+      startEl.classList.remove('leaving', 'primed', 'swirling', 'swirl-css', 'enter');
+      Swirl.stop();
       startEl.style.display = 'flex';
     },
     hideStart() {
@@ -999,8 +1133,9 @@ const View = (() => {
       gateEl.style.setProperty('--gate', GATE.total + 's');
       gateEl.classList.remove('go', 'leaving');
       gateEl.style.display = 'flex';
+      startEl.classList.add('pre');          // start-screen content stays hidden until the gate is done
     },
-    hideGateNow() { gateEl.style.display = 'none'; },
+    hideGateNow() { gateEl.style.display = 'none'; startEl.classList.remove('pre'); },
     // "shmup?" shrinks away while the screen turns colorful, then SHMUP! slams in; resolves when the gate is gone
     playGate(G) {
       return new Promise(resolve => {
@@ -1008,6 +1143,8 @@ const View = (() => {
         if (!reduced) gateEl.classList.add('go');
         const wait = reduced ? 300 : (G.total + G.hold) * 1000;
         setTimeout(() => {
+          startEl.classList.remove('pre');
+          startEl.classList.add('enter');
           gateEl.classList.add('leaving');
           setTimeout(() => {
             gateEl.style.display = 'none';
@@ -1015,6 +1152,29 @@ const View = (() => {
             resolve();
           }, G.fade * 1000 + 30);
         }, wait);
+      });
+    },
+    // Second tap: rainbow + speed lines + text spiral into the middle, revealing the orange page underneath
+    swirlOut(ms) {
+      return new Promise(resolve => {
+        if (reducedMotion()) {
+          startEl.classList.add('leaving');
+          setTimeout(() => { startEl.style.display = 'none'; startEl.classList.remove('leaving'); resolve(); }, 420);
+          return;
+        }
+        startEl.style.setProperty('--swirl', ms + 'ms');
+        let phase = 0;                                   // where the CSS rainbow is rotated to right now
+        const m = getComputedStyle(rainbowEl).transform.match(/matrix\(([^)]+)\)/);
+        if (m) { const v = m[1].split(',').map(parseFloat); phase = Math.atan2(v[1], v[0]); }
+        const gl = Swirl.start(phase, ms);
+        startEl.classList.add('swirling');
+        if (!gl) startEl.classList.add('swirl-css');
+        setTimeout(() => {
+          Swirl.stop();
+          startEl.style.display = 'none';
+          startEl.classList.remove('swirling', 'swirl-css');
+          resolve();
+        }, ms + 40);
       });
     },
     primeStart() { startEl.classList.add('primed'); },
@@ -1140,10 +1300,10 @@ View.bindStart(() => {
   }
   // Next tap (or first, if the theme was already playing): start the game.
   started = true;
-  ignoreGameTapsUntil = now + 600;    // the tap that started the game must not press a game button
+  ignoreGameTapsUntil = now + SWIRL_MS + 300;   // the tap that started the game must not press a game button
   Sound.stopTheme();
   Sound.enter();
-  View.hideStart();
+  View.swirlOut(SWIRL_MS);               // the rainbow swirls away, revealing the game
 });
 
 // Audio can be knocked out by a phone call, Siri, an alarm... so every touch makes sure it is alive.

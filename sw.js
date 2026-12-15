@@ -1,4 +1,4 @@
-const CACHE = 'shmup-v9';
+const CACHE = 'shmup-v10';
 const FILES = ['./', './index.html', './icon.png', './icon-512.png', './manifest.json'];
 
 self.addEventListener('install', e => {
