@@ -213,6 +213,49 @@
     pointer-events: none; z-index: 9;
   }
 
+  /* ---------- Sound gate: "shmup?" on black, first tap plays the 4.5 s build-up ---------- */
+  #gate {
+    --gate: 4.5s;                         /* set from JS (GATE.total) */
+    position: fixed; inset: 0; z-index: 40;
+    direction: ltr; unicode-bidi: isolate;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; cursor: pointer;
+    background: #000;
+  }
+  #gate.leaving { animation: gateOut .3s ease-in forwards; }
+  @keyframes gateOut { to { opacity: 0; } }
+  #gate-color {                           /* spinning rainbow that fades in = screen gets more colorful */
+    position: absolute; left: 50%; top: 50%;
+    width: 130vmax; height: 130vmax; margin: -65vmax 0 0 -65vmax;
+    background: conic-gradient(from 0deg, #ff2d55, #ff9500, #ffd60a, #30d158, #0a84ff, #bf5af2, #ff2d55);
+    opacity: 0;
+  }
+  #gate.go #gate-color { animation: gateColorIn var(--gate) ease-in forwards, gateSpin 2.4s linear infinite; }
+  @keyframes gateColorIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes gateSpin { to { transform: rotate(360deg); } }
+  #gate-text, #gate-bang {
+    position: absolute; z-index: 2;
+    font-family: var(--font-display); font-weight: 800; line-height: 1;
+    white-space: nowrap; text-align: center;
+  }
+  #gate-text { font-size: min(22vw, 150px); color: #fff; letter-spacing: -.01em; }
+  #gate.go #gate-text { animation: gateShrink calc(var(--gate) - .5s) ease-in-out forwards; }
+  @keyframes gateShrink { from { transform: scale(1); } to { transform: scale(0); } }
+  #gate-bang {                            /* slams in during the last half second */
+    font-size: min(19vw, 150px); color: #fff3e3; opacity: 0;
+    text-shadow:
+      -4px -4px 0 #1a0a00, 4px -4px 0 #1a0a00, -4px 4px 0 #1a0a00, 4px 4px 0 #1a0a00,
+      0 -5px 0 #1a0a00, 0 5px 0 #1a0a00, -5px 0 0 #1a0a00, 5px 0 0 #1a0a00,
+      0 12px 0 #1a0a00, 0 22px 28px rgba(0,0,0,.4);
+  }
+  #gate.go #gate-bang { animation: gateBang .5s cubic-bezier(.2,.9,.3,1) calc(var(--gate) - .5s) both; }
+  @keyframes gateBang {
+    0%   { transform: scale(4.5) rotate(-7deg); opacity: 0; }
+    55%  { transform: scale(.9)  rotate(1deg);  opacity: 1; }
+    80%  { transform: scale(1.08) rotate(0);    opacity: 1; }
+    100% { transform: scale(1)   rotate(0);     opacity: 1; }
+  }
+
   /* ---------- Startup screen ---------- */
   #start {
     position: fixed; inset: 0; z-index: 30;
@@ -273,7 +316,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .page.flip-in, #orange.tapped, #orange.alarm, #btn-fat.squish { animation: none; }
-    .rays, .start-logo, .start-cta { animation: none !important; }
+    .rays, .start-logo, .start-cta, #gate-color, #gate-text, #gate-bang { animation: none !important; }
     #rays-b { display: none; }
     #sparks { display: none; }
     #warp { display: none !important; }
@@ -282,6 +325,12 @@
 </style>
 </head>
 <body>
+
+<section id="gate" aria-label="shmup?">
+  <div id="gate-color"></div>
+  <div id="gate-text">shmup?</div>
+  <div id="gate-bang">SHMUP!</div>
+</section>
 
 <section id="start" aria-label="SHMUP">
   <div id="rays-a" class="rays"></div>
@@ -344,6 +393,11 @@ const THEME_GAIN = 0.5;
 // iPhones only allow sound after a tap, so the FIRST tap starts the theme and the SECOND tap starts the game.
 // Set to false to make the first tap start the game straight away (theme then only plays where autoplay is allowed).
 const THEME_NEEDS_TAP = true;
+
+// Sound gate ("shmup?" screen). Its first tap unlocks sound and starts the theme.
+// total = length of the build-up; hold = pause on "SHMUP!" before the start screen; fade = crossfade out.
+const SOUND_GATE = true;
+const GATE = { total: 4.5, hold: 0.35, fade: 0.3 };
 const ENTER_GAIN = 0.8;
 
 /* ============================================================
@@ -859,6 +913,22 @@ const View = (() => {
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let flashAnim = null;
   const startEl = $('start');
+  const gateEl = $('gate');
+
+  // Tap handler for a whole screen. touchend (not click) so iPhones allow sound; it cancels the
+  // follow-up click so nothing underneath gets pressed.
+  function bindTap(el, fn) {
+    let last = 0;
+    const h = e => {
+      if (e.cancelable) e.preventDefault();
+      const t = performance.now();
+      if (t - last < 400) return;
+      last = t;
+      fn();
+    };
+    el.addEventListener('touchend', h, { passive: false });
+    el.addEventListener('click', h);
+  }
 
   // Radial speed lines: random thin wedges (conic gradient), two layers that flicker against each other
   function rayGradient() {
@@ -923,18 +993,29 @@ const View = (() => {
       startEl.classList.add('leaving');
       setTimeout(() => { startEl.style.display = 'none'; startEl.classList.remove('leaving'); }, 420);
     },
-    bindStart(fn) {
-      let last = 0;
-      const h = e => {
-        if (e.cancelable) e.preventDefault();      // stops the browser's follow-up "click" from hitting a button underneath
-        const t = performance.now();
-        if (t - last < 400) return;
-        last = t;
-        fn();
-      };
-      // touchend + click: iPhones only allow sound to start from these
-      startEl.addEventListener('touchend', h, { passive: false });
-      startEl.addEventListener('click', h);
+    bindStart(fn) { bindTap(startEl, fn); },
+    bindGate(fn)  { bindTap(gateEl, fn); },
+    showGate() {
+      gateEl.style.setProperty('--gate', GATE.total + 's');
+      gateEl.classList.remove('go', 'leaving');
+      gateEl.style.display = 'flex';
+    },
+    hideGateNow() { gateEl.style.display = 'none'; },
+    // "shmup?" shrinks away while the screen turns colorful, then SHMUP! slams in; resolves when the gate is gone
+    playGate(G) {
+      return new Promise(resolve => {
+        const reduced = reducedMotion();
+        if (!reduced) gateEl.classList.add('go');
+        const wait = reduced ? 300 : (G.total + G.hold) * 1000;
+        setTimeout(() => {
+          gateEl.classList.add('leaving');
+          setTimeout(() => {
+            gateEl.style.display = 'none';
+            gateEl.classList.remove('go', 'leaving');
+            resolve();
+          }, G.fade * 1000 + 30);
+        }, wait);
+      });
     },
     primeStart() { startEl.classList.add('primed'); },
     sparks() {
@@ -990,16 +1071,19 @@ const View = (() => {
 let busy = false;   // locks all buttons during the flip sequence
 
 let started = false;   // false while the startup screen is showing
+let gateRunning = false, gateDone = false;   // the "shmup?" sound gate
 let themePrimed = false, tapLockUntil = 0, ignoreGameTapsUntil = 0;
 
 function start() {
   busy = false;
   started = false;
+  gateRunning = false; gateDone = !SOUND_GATE;
   themePrimed = false; tapLockUntil = 0; ignoreGameTapsUntil = 0;
   Sound.prepare();
   Game.reset();
   View.showOrange(false);
   View.showStart();
+  if (SOUND_GATE) View.showGate(); else View.hideGateNow();
   Sound.playTheme();   // plays if the browser allows it; otherwise it stays silent until the first tap
 }
 
@@ -1031,8 +1115,19 @@ View.bind({
   },
 });
 
+View.bindGate(() => {
+  if (gateRunning || gateDone) return;
+  gateRunning = true;
+  Sound.playTheme();                     // this first tap unlocks sound, so the theme starts now
+  View.playGate(GATE).then(() => {
+    gateRunning = false; gateDone = true;
+    themePrimed = true;                  // the theme is already playing: the next tap starts the game
+    tapLockUntil = performance.now() + 400;
+  });
+});
+
 View.bindStart(() => {
-  if (started) return;
+  if (started || !gateDone) return;
   const now = performance.now();
   if (now < tapLockUntil) return;
   // First tap on a phone: sound is still locked, so use this tap to start the theme song.
