@@ -222,7 +222,8 @@
     background: radial-gradient(circle at 50% 50%, #ffb94f 0%, #f28c28 42%, #c4620c 100%);
     --hole: 52vw;
   }
-  #start.leaving { animation: startOut .4s ease-in forwards; pointer-events: none; }
+  #start.leaving { animation: startOut .4s ease-in forwards; }
+  #start.primed .start-logo { animation-duration: .6s; }
   @keyframes startOut {
     to { opacity: 0; transform: scale(1.3); }
   }
@@ -339,6 +340,10 @@ const FATSTACK_GAIN = 0.5;
 
 // Startup screen: theme song loudness and the "enter game" sound loudness (1 = as embedded)
 const THEME_GAIN = 0.5;
+
+// iPhones only allow sound after a tap, so the FIRST tap starts the theme and the SECOND tap starts the game.
+// Set to false to make the first tap start the game straight away (theme then only plays where autoplay is allowed).
+const THEME_NEEDS_TAP = true;
 const ENTER_GAIN = 0.8;
 
 /* ============================================================
@@ -610,6 +615,7 @@ const Sound = (() => {
     prepare() { ensureCtx(); },
     playTheme() { startTheme(); try { if (ctx && ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {} },
     stopTheme,
+    themeAudible() { return !!(ctx && ctx.state === 'running' && themeSrc); },
     enter() { whenRunning(() => { if (enterBuf) playBuffer(enterBuf, 0, ENTER_GAIN); }); },
     fat() { whenRunning(() => { if (fatBuf) playBuffer(fatBuf, 0, FATSTACK_GAIN); }); },
     press() {
@@ -910,7 +916,7 @@ const View = (() => {
 
   return {
     showStart() {
-      startEl.classList.remove('leaving');
+      startEl.classList.remove('leaving', 'primed');
       startEl.style.display = 'flex';
     },
     hideStart() {
@@ -918,10 +924,19 @@ const View = (() => {
       setTimeout(() => { startEl.style.display = 'none'; startEl.classList.remove('leaving'); }, 420);
     },
     bindStart(fn) {
+      let last = 0;
+      const h = e => {
+        if (e.cancelable) e.preventDefault();      // stops the browser's follow-up "click" from hitting a button underneath
+        const t = performance.now();
+        if (t - last < 400) return;
+        last = t;
+        fn();
+      };
       // touchend + click: iPhones only allow sound to start from these
-      startEl.addEventListener('touchend', fn, { passive: true });
-      startEl.addEventListener('click', fn);
+      startEl.addEventListener('touchend', h, { passive: false });
+      startEl.addEventListener('click', h);
     },
+    primeStart() { startEl.classList.add('primed'); },
     sparks() {
       if (reducedMotion()) return;
       const r = $('btn-press').getBoundingClientRect();
@@ -975,10 +990,12 @@ const View = (() => {
 let busy = false;   // locks all buttons during the flip sequence
 
 let started = false;   // false while the startup screen is showing
+let themePrimed = false, tapLockUntil = 0, ignoreGameTapsUntil = 0;
 
 function start() {
   busy = false;
   started = false;
+  themePrimed = false; tapLockUntil = 0; ignoreGameTapsUntil = 0;
   Sound.prepare();
   Game.reset();
   View.showOrange(false);
@@ -988,26 +1005,26 @@ function start() {
 
 View.bind({
   onPress() {
-    if (busy) return;
+    if (busy || performance.now() < ignoreGameTapsUntil) return;
     Game.press();
     Sound.press();
     View.pulse();
     View.sparks();
   },
   onFlip() {
-    if (busy) return;
+    if (busy || performance.now() < ignoreGameTapsUntil) return;
     busy = true;
     const n = Game.peek();               // no change to the counter
     Sound.flipSequence(TIMING);
     View.flipSequence(n, TIMING).then(() => { busy = false; });
   },
   onFat() {
-    if (busy) return;
+    if (busy || performance.now() < ignoreGameTapsUntil) return;
     Sound.fat();
     View.squish();
   },
   onBack() {
-    if (busy) return;
+    if (busy || performance.now() < ignoreGameTapsUntil) return;
     Sound.unlock();
     Game.returnBack();
     View.showOrange(true);
@@ -1016,9 +1033,21 @@ View.bind({
 
 View.bindStart(() => {
   if (started) return;
+  const now = performance.now();
+  if (now < tapLockUntil) return;
+  // First tap on a phone: sound is still locked, so use this tap to start the theme song.
+  if (THEME_NEEDS_TAP && !themePrimed && !Sound.themeAudible()) {
+    themePrimed = true;
+    tapLockUntil = now + 900;         // a quick double-tap can't skip straight past the song
+    Sound.playTheme();
+    View.primeStart();
+    return;
+  }
+  // Next tap (or first, if the theme was already playing): start the game.
   started = true;
-  Sound.stopTheme();      // theme stops on the first touch...
-  Sound.enter();          // ...and the enter-game sound plays
+  ignoreGameTapsUntil = now + 600;    // the tap that started the game must not press a game button
+  Sound.stopTheme();
+  Sound.enter();
   View.hideStart();
 });
 
