@@ -15,6 +15,9 @@
     --orange: #f28c28;
     --orange-dark: #c76a10;
     --orange-ink: #4a2200;
+    --c-hi: #f7a24a; --c-lo: #e07a14;          /* lighter / darker shade of the page colour */
+    --ink-hi: #7a3a05; --ink-lo: #2a1200;      /* lighter / darker shade of the ink colour */
+    --ink-rgb: 74,34,0; --shadow-rgb: 31,14,0; /* for translucent shadows */
     --paper: #fdfcf8;
     --paper-ink: #1d1d1b;
     --paper-line: #d9d5c9;
@@ -66,7 +69,7 @@
     color: var(--orange-ink);
     background:
       repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 2px, transparent 2px 5px),
-      radial-gradient(120% 90% at 30% 15%, #f7a24a 0%, var(--orange) 55%, #e07a14 100%);
+      radial-gradient(120% 90% at 30% 15%, var(--c-hi) 0%, var(--orange) 55%, var(--c-lo) 100%);
   }
   #orange.tapped { animation: crumple .22s ease-out; }
   @keyframes crumple {
@@ -154,11 +157,11 @@
     border-radius: 50%;
     font-size: clamp(32px, 10vw, 44px);
     color: #fff3e3;
-    background: radial-gradient(circle at 34% 28%, #7a3a05 0%, var(--orange-ink) 55%, #2a1200 100%);
+    background: radial-gradient(circle at 34% 28%, var(--ink-hi) 0%, var(--orange-ink) 55%, var(--ink-lo) 100%);
     box-shadow:
-      0 0 0 8px rgba(74,34,0,.16),
-      0 0 0 9px rgba(74,34,0,.55),
-      0 26px 44px -18px rgba(31,14,0,.75),
+      0 0 0 8px rgba(var(--ink-rgb),.16),
+      0 0 0 9px rgba(var(--ink-rgb),.55),
+      0 26px 44px -18px rgba(var(--shadow-rgb),.75),
       inset 0 3px 10px rgba(255,200,140,.22);
   }
   #btn-flip {                       /* smaller, outlined circle */
@@ -168,7 +171,7 @@
     color: var(--orange-ink);
     background: rgba(255,255,255,.18);
     border: 3px solid var(--orange-ink);
-    box-shadow: 0 0 0 7px rgba(74,34,0,.12);
+    box-shadow: 0 0 0 7px rgba(var(--ink-rgb),.12);
   }
   #btn-back {                       /* wide pill on the white page */
     width: min(88vw, 440px); height: clamp(96px, 14vh, 130px);
@@ -187,6 +190,7 @@
     width: calc(min(26vw, 11vh) * 2);
     padding: 0; background: none; border-radius: 0;
     filter: drop-shadow(0 10px 10px rgba(31,14,0,.35));
+    z-index: 7;
   }
   #btn-fat svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   #btn-fat span {
@@ -201,6 +205,89 @@
     text-shadow: 0 1px 0 rgba(255,255,255,.35);
   }
   #btn-fat.squish { animation: squish .35s ease-out; }
+
+  /* ---------- ULTRA FAT STACK (press the butt 5 times, fast) ---------- */
+  #btn-fat span.ultra { display: flex; flex-direction: column; align-items: center; line-height: 1; font-size: calc(min(26vw, 11vh) * 0.22); }
+  #btn-fat .w { display: block; opacity: 0; transform: scale(2.6); transition: opacity .18s ease-out, transform .3s cubic-bezier(.2,1.6,.4,1); }
+  #btn-fat .w.on { opacity: 1; transform: none; }
+  #btn-fat.spraying svg  { animation: rumbleSvg .09s linear infinite; }
+  #btn-fat.spraying span { animation: rumbleSpan .09s linear infinite; }
+  @keyframes rumbleSvg {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    25% { transform: translate(-2px, 1px) scale(1.04, .96); }
+    50% { transform: translate(2px, -1px) scale(.97, 1.05); }
+    75% { transform: translate(-1px, -1px) scale(1.03, .98); }
+  }
+  @keyframes rumbleSpan {
+    0%, 100% { transform: translateY(10%); }
+    25% { transform: translate(-2px, 12%); }
+    50% { transform: translate(2px, 8%); }
+    75% { transform: translate(-1px, 9%); }
+  }
+  #poop { display: none; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; }
+  #drain {
+    display: none; position: absolute; z-index: 6; left: 0; right: 0; margin-inline: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 5vh);
+    width: min(54vw, 240px); height: calc(min(54vw, 240px) * .44);
+    border-radius: 50%;
+    background: radial-gradient(ellipse at 50% 55%, #000 0, #000 36%, #1b1b1b 40%, #4a4a4a 56%, #bdbdbd 63%, #6e6e6e 70%, #2c2c2c 100%);
+    box-shadow: 0 7px 0 #2b2b2b, 0 16px 24px rgba(0,0,0,.55);
+  }
+  #drain::after {                            /* the grate */
+    content: ""; position: absolute; inset: 20% 15%; border-radius: 50%;
+    background: repeating-linear-gradient(90deg, #0a0a0a 0 7px, #3d3d3d 7px 11px);
+    box-shadow: inset 0 0 12px #000;
+  }
+  body.egg #btn-settings { visibility: hidden; }
+
+  /* ---------- Settings (gear, top right) ---------- */
+  #btn-settings {
+    position: fixed; z-index: 9;
+    top: calc(env(safe-area-inset-top, 0px) + 10px); right: 12px;
+    width: 44px; height: 44px; border-radius: 50%; border: none; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(20,10,0,.38); color: #fff; cursor: pointer;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    transition: transform .15s ease, background .15s ease;
+  }
+  #btn-settings:active { transform: scale(.92); }
+  #btn-settings svg { width: 26px; height: 26px; fill: currentColor; transition: transform .35s ease; }
+  #btn-settings[aria-expanded="true"] { background: rgba(20,10,0,.62); }
+  #btn-settings[aria-expanded="true"] svg { transform: rotate(60deg); }
+  #settings-backdrop { display: none; position: fixed; inset: 0; z-index: 8; }
+  #settings-backdrop.open { display: block; }
+  #settings {
+    display: none; position: fixed; z-index: 9; direction: ltr; transform-origin: 92% 0;
+    top: calc(env(safe-area-inset-top, 0px) + 64px); right: 12px;
+    width: min(88vw, 330px); padding: 16px 18px 20px;
+    border-radius: 20px; color: #fff; background: rgba(22,14,8,.95);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: 0 18px 40px -10px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08);
+  }
+  #settings.open { display: block; animation: setIn .22s cubic-bezier(.2,1.2,.4,1); }
+  @keyframes setIn { from { opacity: 0; transform: scale(.85) translateY(-8px); } to { opacity: 1; transform: none; } }
+  .set-title { font-family: var(--font-display); font-weight: 800; letter-spacing: .3em; font-size: 13px; opacity: .55; }
+  .set-row { margin-top: 18px; }
+  .set-label {
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
+    font-family: var(--font-display); font-weight: 800; letter-spacing: .14em; font-size: 15px;
+  }
+  .set-label span:last-child { opacity: .6; font-weight: 700; letter-spacing: .05em; }
+  #vol { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 34px; margin: 0; background: transparent; }
+  #vol::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--orange) var(--fill, 100%), rgba(255,255,255,.2) var(--fill, 100%)); }
+  #vol::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -11px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.45); }
+  #vol::-moz-range-track { height: 8px; border-radius: 4px; background: rgba(255,255,255,.2); }
+  #vol::-moz-range-progress { height: 8px; border-radius: 4px; background: var(--orange); }
+  #vol::-moz-range-thumb { width: 30px; height: 30px; border: none; border-radius: 50%; background: #fff; }
+  #swatches { display: flex; justify-content: space-between; gap: 8px; }
+  .swatch { width: 38px; height: 38px; padding: 0; border-radius: 50%; border: 3px solid transparent; cursor: pointer; box-shadow: inset 0 0 0 2px rgba(255,255,255,.2); transition: transform .12s ease; }
+  .swatch.sel { border-color: #fff; transform: scale(1.12); }
+  .set-toggle { display: flex; justify-content: space-between; align-items: center; }
+  .set-toggle .set-label { margin-bottom: 0; }
+  #fat-toggle { position: relative; width: 58px; height: 34px; padding: 0; border: none; border-radius: 17px; cursor: pointer; background: rgba(255,255,255,.22); transition: background .2s ease; }
+  #fat-toggle i { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .22s cubic-bezier(.3,1.4,.5,1); }
+  #fat-toggle[aria-checked="true"] { background: var(--orange); }
+  #fat-toggle[aria-checked="true"] i { transform: translateX(24px); }
   @keyframes squish {
     0%   { transform: scale(1, 1); }
     30%  { transform: scale(1.12, .86); }
@@ -372,6 +459,8 @@
   <h1 class="brand">SHMUP</h1>
   <button id="btn-press" class="btn btn-primary">לחצתי!</button>
   <button id="btn-flip" class="btn btn-secondary">התקלתי!</button>
+  <canvas id="poop"></canvas>
+  <div id="drain"></div>
   <button id="btn-fat" class="btn" aria-label="FAT STACK">
     <svg viewBox="0 0 200 104" aria-hidden="true" focusable="false">
       <defs>
@@ -395,6 +484,26 @@
 </section>
 
 <canvas id="sparks"></canvas>
+
+<button id="btn-settings" aria-label="Settings" aria-expanded="false">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M9.75 4.74 L10.21 1.55 L13.79 1.55 L14.25 4.74 L15.55 5.28 L18.12 3.34 L20.66 5.88 L18.72 8.45 L19.26 9.75 L22.45 10.21 L22.45 13.79 L19.26 14.25 L18.72 15.55 L20.66 18.12 L18.12 20.66 L15.55 18.72 L14.25 19.26 L13.79 22.45 L10.21 22.45 L9.75 19.26 L8.45 18.72 L5.88 20.66 L3.34 18.12 L5.28 15.55 L4.74 14.25 L1.55 13.79 L1.55 10.21 L4.74 9.75 L5.28 8.45 L3.34 5.88 L5.88 3.34 L8.45 5.28 Z M15.5 12 A3.5 3.5 0 1 0 8.5 12 A3.5 3.5 0 1 0 15.5 12 Z"/></svg>
+</button>
+<div id="settings-backdrop"></div>
+<div id="settings" role="dialog" aria-label="Settings">
+  <div class="set-title">SETTINGS</div>
+  <div class="set-row">
+    <div class="set-label"><span>SOUND</span><span id="vol-val">100%</span></div>
+    <input id="vol" type="range" min="0" max="100" step="1" value="100" aria-label="Sound volume">
+  </div>
+  <div class="set-row">
+    <div class="set-label"><span>COLOR</span></div>
+    <div id="swatches"></div>
+  </div>
+  <div class="set-row set-toggle">
+    <div class="set-label"><span>FAT STACK</span></div>
+    <button id="fat-toggle" role="switch" aria-checked="true" aria-label="Show the FAT STACK button"><i></i></button>
+  </div>
+</div>
 <canvas id="warp"></canvas>
 <div id="flash"></div>
 
@@ -430,7 +539,10 @@ const SWIRL_MS = 1300;
 const HOLE_VW = 52;   // size of the clear circle in the middle of the speed lines (matches --hole in the CSS)
 
 // Shown small on the intro screen so you can see which version a phone is running. Keep in sync with sw.js.
-const APP_VERSION = 'v12';
+const APP_VERSION = 'v13';
+
+// ULTRA FAT STACK: press the FAT STACK butt `presses` times, each within `chainGap` ms of the last. Times in ms.
+const EGG = { presses: 5, chainGap: 700, move: 900, wordGap: 380, spray: 2800, hold: 300, drainIn: 450, drain: 1400 };
 const RAINBOW_SECONDS = 6;
 const ENTER_GAIN = 0.8;
 
@@ -466,6 +578,7 @@ const Game = (() => {
    ============================================================ */
 const Sound = (() => {
   let ctx = null, master = null, noiseBuf = null;
+  let userVol = 1;                       // from the settings slider (0..1, applied as a curve)
   let pressBuf = null, flashBuf = null, fatBuf = null, themeBuf = null, enterBuf = null;
   let themeWanted = false, themeSrc = null;
 
@@ -484,7 +597,7 @@ const Sound = (() => {
     try {
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = 0.9;
+      master.gain.value = 0.9 * userVol;
       master.connect(ctx.destination);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
@@ -714,6 +827,17 @@ const Sound = (() => {
     wake,
     softResume,
     prepare() { ensureCtx(); },
+    setVolume(v) {
+      userVol = v * v;
+      if (master && ctx) { try { master.gain.setTargetAtTime(0.9 * userVol, ctx.currentTime, 0.02); } catch (e) { master.gain.value = 0.9 * userVol; } }
+    },
+    preview() { whenRunning(() => { if (pressBuf) playBuffer(pressBuf, 0, 1); }); },
+    gurgle() {                           // water swirling down a drain
+      whenRunning(() => {
+        noise({ t: 0, dur: 1.5, vol: 0.22, vEnd: 0.01, ftype: 'bandpass', f0: 1800, f1: 160, q: 3 });
+        tone({ type: 'sine', f0: 240, f1: 55, t: 0, dur: 1.5, vol: 0.14, vib: 7, depth: 30 });
+      });
+    },
     playTheme() { startTheme(); try { if (ctx && ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {} },
     stopTheme,
     stopFlash: stopFlashSound,
@@ -1388,15 +1512,274 @@ const View = (() => {
 })();
 
 /* ============================================================
+   EGG — press the FAT STACK butt 5 times fast: it grows to the middle and becomes ULTRA FAT STACK,
+   sprays poop over the whole screen, then a drain sucks everything away.
+   ============================================================ */
+const Egg = (() => {
+  const $ = id => document.getElementById(id);
+  const btn = $('btn-fat'), label = btn.querySelector('span'), cv = $('poop'), drainEl = $('drain');
+  const g = cv.getContext('2d');
+  const stick = document.createElement('canvas'), sg = stick.getContext('2d');   // everything that has landed
+  const BROWNS = ['#5a361a', '#6b4423', '#7a4e28', '#4d2e15'];
+  const GRAV = 1800;                                                            // px/s² for the flying poop
+  let timers = [], anims = [], raf = 0, running = false, onDone = null;
+  let sprite = null, sc = 1, cell = 56, cols = 0, rows = 0, free = [], parts = [];
+  let mv = { dx: 0, dy: 0, s: 1 };
+  let spraying = false, finished = false, sprayStart = 0, lastT = 0, acc = 0, fillAlpha = 0, sx0 = 0, sy0 = 0;
+
+  const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
+  const anim = (el, kf, opt) => { const a = el.animate(kf, opt); anims.push(a); return a; };
+
+  function makeSprite() {                    // the poop picture, drawn once (system emoji: no files needed)
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '100px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    x.fillText('\u{1F4A9}', 64, 70);
+    return c;
+  }
+
+  function prepareCanvas() {
+    sc = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = stick.width = Math.round(innerWidth * sc);
+    cv.height = stick.height = Math.round(innerHeight * sc);
+    cols = Math.ceil(innerWidth / cell); rows = Math.ceil(innerHeight / cell);
+    free = Array.from({ length: cols * rows }, (_, i) => i);      // every part of the screen gets visited once, in random order
+    for (let i = free.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [free[i], free[j]] = [free[j], free[i]]; }
+    parts = []; fillAlpha = 0;
+  }
+
+  function spawn() {
+    let tx, ty;
+    if (free.length) { const i = free.pop(); tx = ((i % cols) + Math.random()) * cell; ty = (((i / cols) | 0) + Math.random()) * cell; }
+    else { tx = Math.random() * innerWidth; ty = Math.random() * innerHeight; }
+    const sx = sx0 + (Math.random() - 0.5) * 30, sy = sy0;
+    const T = 0.5 + Math.random() * 0.35;
+    parts.push({ sx, sy, tx, ty, T, t: 0,
+      vx: (tx - sx) / T, vy: (ty - sy - 0.5 * GRAV * T * T) / T,
+      size: 64 + Math.random() * 44, rot: Math.random() * 6.28, spin: (Math.random() - 0.5) * 10 });
+  }
+
+  function stamp(x, y, size) {               // a landed poop: a brown splat with the poop on top
+    const s = size * sc;
+    sg.save(); sg.translate(x * sc, y * sc);
+    sg.fillStyle = BROWNS[(Math.random() * BROWNS.length) | 0];
+    for (let i = 0; i < 3; i++) {
+      sg.beginPath();
+      sg.arc((Math.random() - 0.5) * s * 0.5, (Math.random() - 0.5) * s * 0.5, s * (0.42 + Math.random() * 0.2), 0, 6.283);
+      sg.fill();
+    }
+    sg.rotate(Math.random() * 6.28);
+    sg.drawImage(sprite, -s / 2, -s / 2, s, s);
+    sg.restore();
+  }
+
+  function draw() {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (fillAlpha > 0) { g.globalAlpha = fillAlpha; g.fillStyle = '#4d2e15'; g.fillRect(0, 0, cv.width, cv.height); g.globalAlpha = 1; }
+    g.drawImage(stick, 0, 0);
+    for (const p of parts) {
+      const x = p.sx + p.vx * p.t, y = p.sy + p.vy * p.t + 0.5 * GRAV * p.t * p.t;
+      const s = p.size * (0.4 + 0.6 * Math.min(1, (p.t / p.T) * 2.2)) * sc;
+      g.save(); g.translate(x * sc, y * sc); g.rotate(p.rot + p.spin * p.t);
+      g.drawImage(sprite, -s / 2, -s / 2, s, s);
+      g.restore();
+    }
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.033, (now - lastT) / 1000); lastT = now;
+    const e = now - sprayStart;
+    if (spraying) {
+      if (e >= EGG.spray) spraying = false;
+      else {
+        acc += dt * (40 + 90 * (e / EGG.spray));      // poop per second, ramping up
+        while (acc >= 1) { acc -= 1; spawn(); }
+      }
+    }
+    // a brown backdrop grows in during the second half, so no gaps are left
+    fillAlpha = Math.max(0, Math.min(1, (e - EGG.spray * 0.5) / (EGG.spray * 0.5 + 500)));
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]; p.t += dt;
+      if (p.t >= p.T) { stamp(p.tx, p.ty, p.size); parts.splice(i, 1); }
+    }
+    draw();
+    if (!spraying && !parts.length && !finished) { finished = true; later(startDrain, EGG.hold); }
+    raf = requestAnimationFrame(frame);
+  }
+
+  function showWords() {
+    label.classList.add('ultra');
+    label.innerHTML = '<b class="w">ULTRA</b><b class="w">FAT</b><b class="w">STACK</b>';
+    label.querySelectorAll('.w').forEach((w, i) => later(() => w.classList.add('on'), i * EGG.wordGap));
+  }
+
+  function startSpray() {
+    const br = btn.getBoundingClientRect();
+    sx0 = br.left + br.width / 2; sy0 = br.top + br.height * 0.72;     // out of the butt's lower middle
+    spraying = true; finished = false; acc = 0;
+    cv.style.display = 'block';
+    btn.classList.add('spraying');
+    sprayStart = lastT = performance.now();
+    raf = requestAnimationFrame(frame);
+    later(() => Sound.fat(), 0); later(() => Sound.fat(), 900); later(() => Sound.fat(), 1800);
+  }
+
+  function startDrain() {
+    cancelAnimationFrame(raf);
+    fillAlpha = 1; draw();
+    btn.classList.remove('spraying');
+    drainEl.style.display = 'block';
+    anim(drainEl, [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }],
+         { duration: EGG.drainIn, easing: 'cubic-bezier(.2,1.5,.4,1)', fill: 'forwards' });
+    later(suck, EGG.drainIn + 150);
+  }
+
+  function suck() {
+    const dr = drainEl.getBoundingClientRect();
+    const dcx = dr.left + dr.width / 2, dcy = dr.top + dr.height / 2;
+    cv.style.transformOrigin = `${dcx}px ${dcy}px`;
+    anim(cv, [{ transform: 'rotate(0deg) scale(1)', borderRadius: '0%', offset: 0 },
+              { transform: 'rotate(-220deg) scale(.8)', borderRadius: '50%', offset: 0.4 },     // soon a round blob, not a rectangle
+              { transform: 'rotate(-540deg) scale(0)', borderRadius: '50%', offset: 1 }],
+         { duration: EGG.drain, easing: 'cubic-bezier(.55,0,.85,.35)', fill: 'forwards' });
+    const br = btn.getBoundingClientRect();                       // the butt goes down the drain too
+    const mx = mv.dx + (dcx - (br.left + br.width / 2)), my = mv.dy + (dcy - (br.top + br.height / 2));
+    anim(btn, [{ transform: `translate(${mv.dx}px,${mv.dy}px) rotate(0deg) scale(${mv.s})` },
+               { transform: `translate(${mx}px,${my}px) rotate(-720deg) scale(0)` }],
+         { duration: EGG.drain, easing: 'cubic-bezier(.55,0,.85,.35)', fill: 'forwards' });
+    Sound.gurgle();
+    later(finish, EGG.drain + 120);
+  }
+
+  function finish() {                        // everything is gone: the drain closes and the butt pops back
+    anims.forEach(a => { try { a.cancel(); } catch (e) {} }); anims = [];
+    cv.style.display = 'none'; cv.style.transformOrigin = '';
+    sg.clearRect(0, 0, stick.width, stick.height); parts = [];
+    label.classList.remove('ultra'); label.textContent = 'FAT STACK';
+    const close = anim(drainEl, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0)', opacity: 0 }],
+                       { duration: 300, easing: 'ease-in', fill: 'forwards' });
+    const pop = anim(btn, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }],
+                     { duration: 500, easing: 'cubic-bezier(.2,1.6,.4,1)' });
+    pop.onfinish = () => { const d = onDone; reset(); if (d) d(); };
+  }
+
+  function reset() {
+    timers.forEach(clearTimeout); timers = [];
+    cancelAnimationFrame(raf);
+    anims.forEach(a => { try { a.cancel(); } catch (e) {} }); anims = [];
+    cv.style.display = 'none'; cv.style.transformOrigin = '';
+    drainEl.style.display = 'none';
+    btn.classList.remove('spraying');
+    label.classList.remove('ultra'); label.textContent = 'FAT STACK';
+    parts = []; spraying = false; finished = false; fillAlpha = 0;
+    document.body.classList.remove('egg');
+    running = false; onDone = null;
+  }
+
+  return {
+    get running() { return running; },
+    abort: reset,
+    run(done) {
+      if (running) return;
+      running = true; onDone = done;
+      document.body.classList.add('egg');
+      if (!sprite) sprite = makeSprite();
+      prepareCanvas();
+      btn.classList.remove('squish');
+      // 1) the butt glides to the middle of the screen and grows
+      const r0 = btn.getBoundingClientRect();
+      const tw = Math.min(innerWidth * 0.74, 380), s = tw / r0.width;
+      const cx = innerWidth / 2, cy = innerHeight * 0.46;
+      mv = { dx: cx - (r0.left + r0.width / 2), dy: cy - (r0.top + r0.height / 2), s };
+      anim(btn, [{ transform: 'translate(0px,0px) scale(1)' }, { transform: `translate(${mv.dx}px,${mv.dy}px) scale(${s})` }],
+           { duration: EGG.move, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'forwards' });
+      // 2) ULTRA, FAT, STACK appear one after the other
+      const wordsAt = EGG.move * 0.5;
+      later(showWords, wordsAt);
+      // 3) then it sprays; 4) the drain; 5) back to the main page (see startSpray / startDrain / suck / finish)
+      later(startSpray, wordsAt + EGG.wordGap * 3 + 250);
+    },
+  };
+})();
+
+/* ============================================================
+   SETTINGS — gear at the top right: sound slider, colour switcher, FAT STACK on/off. Remembered on the phone.
+   ============================================================ */
+const Settings = (() => {
+  const $ = id => document.getElementById(id);
+  const KEY = 'shmup-settings';
+  const THEMES = {
+    orange: { base: '#f28c28', hi: '#f7a24a', lo: '#e07a14', dark: '#c76a10', ink: '#4a2200', inkHi: '#7a3a05', inkLo: '#2a1200', rgb: '74,34,0',  shadow: '31,14,0' },
+    red:    { base: '#e5413a', hi: '#f26b63', lo: '#c0261f', dark: '#a81f19', ink: '#4a0a07', inkHi: '#7a1a14', inkLo: '#2a0503', rgb: '74,10,7',  shadow: '28,3,2' },
+    pink:   { base: '#ee5aa0', hi: '#f58cbb', lo: '#cf3a82', dark: '#b8306f', ink: '#5a0f33', inkHi: '#8a2a58', inkLo: '#33061d', rgb: '90,15,51', shadow: '34,4,19' },
+    purple: { base: '#8a4fe0', hi: '#ab7cf2', lo: '#6a35bb', dark: '#5d2ea8', ink: '#2a0f55', inkHi: '#4a2a8a', inkLo: '#170833', rgb: '42,15,85', shadow: '14,5,34' },
+    blue:   { base: '#2f7de1', hi: '#5ba3f5', lo: '#1d5fb8', dark: '#1a56a8', ink: '#0b2a52', inkHi: '#1d4f8a', inkLo: '#06182f', rgb: '11,42,82', shadow: '3,16,34' },
+    green:  { base: '#2fb36b', hi: '#58d08c', lo: '#1d9150', dark: '#1a8048', ink: '#0a3a22', inkHi: '#1c6a41', inkLo: '#052214', rgb: '10,58,34', shadow: '3,24,13' },
+  };
+  let st = { vol: 100, theme: 'orange', fat: true };
+
+  function load() { try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && typeof j === 'object') Object.assign(st, j); } catch (e) {} }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
+
+  function applyTheme() {
+    const T = THEMES[st.theme] || THEMES.orange, r = document.documentElement.style;
+    r.setProperty('--orange', T.base);   r.setProperty('--orange-dark', T.dark); r.setProperty('--orange-ink', T.ink);
+    r.setProperty('--c-hi', T.hi);       r.setProperty('--c-lo', T.lo);
+    r.setProperty('--ink-hi', T.inkHi);  r.setProperty('--ink-lo', T.inkLo);
+    r.setProperty('--ink-rgb', T.rgb);   r.setProperty('--shadow-rgb', T.shadow);
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', T.base);
+    document.querySelectorAll('.swatch').forEach(b => b.classList.toggle('sel', b.dataset.theme === st.theme));
+  }
+  function applyVol() {
+    const v = Math.max(0, Math.min(100, Number(st.vol) || 0));
+    $('vol').value = v; $('vol').style.setProperty('--fill', v + '%');
+    $('vol-val').textContent = v + '%';
+    Sound.setVolume(v / 100);
+  }
+  function applyFat() {
+    $('btn-fat').style.display = st.fat ? '' : 'none';
+    $('fat-toggle').setAttribute('aria-checked', st.fat ? 'true' : 'false');
+  }
+
+  function open()  { $('settings').classList.add('open'); $('settings-backdrop').classList.add('open'); $('btn-settings').setAttribute('aria-expanded', 'true'); }
+  function close() { $('settings').classList.remove('open'); $('settings-backdrop').classList.remove('open'); $('btn-settings').setAttribute('aria-expanded', 'false'); }
+
+  return {
+    close,
+    init() {
+      load();
+      const box = $('swatches');
+      Object.keys(THEMES).forEach(k => {
+        const b = document.createElement('button');
+        b.className = 'swatch'; b.dataset.theme = k; b.setAttribute('aria-label', k);
+        b.style.background = THEMES[k].base;
+        b.addEventListener('click', () => { st.theme = k; applyTheme(); save(); });
+        box.appendChild(b);
+      });
+      $('vol').addEventListener('input', e => { st.vol = Number(e.target.value); applyVol(); });
+      $('vol').addEventListener('change', () => { save(); Sound.preview(); });      // a little sample when you let go
+      $('fat-toggle').addEventListener('click', () => { st.fat = !st.fat; applyFat(); save(); });
+      $('btn-settings').addEventListener('click', () => { $('settings').classList.contains('open') ? close() : open(); });
+      $('settings-backdrop').addEventListener('click', close);
+      applyTheme(); applyVol(); applyFat();
+    },
+  };
+})();
+
+/* ============================================================
    WIRING — connects the view and sound to the logic.
    ============================================================ */
 let busy = false;   // locks all buttons during the flip sequence
+let fatChain = 0, fatLast = 0;   // quick FAT STACK presses in a row
 
 let started = false;   // false while the startup screen is showing
 let gateRunning = false, gateDone = false;   // the "shmup?" sound gate
 let themePrimed = false, tapLockUntil = 0, ignoreGameTapsUntil = 0;
 
 function start() {
+  Egg.abort();
   busy = false;
   started = false;
   gateRunning = false; gateDone = !SOUND_GATE;
@@ -1426,7 +1809,17 @@ View.bind({
   },
   onFat() {
     if (busy || performance.now() < ignoreGameTapsUntil) return;
+    const now = performance.now();
+    fatChain = (now - fatLast < EGG.chainGap) ? fatChain + 1 : 1;
+    fatLast = now;
     Sound.fat();
+    if (fatChain >= EGG.presses) {            // 5 quick presses in a row: ULTRA FAT STACK
+      fatChain = 0;
+      busy = true;
+      Settings.close();
+      Egg.run(() => { busy = false; });
+      return;
+    }
     View.squish();
   },
   onBack() {
@@ -1485,6 +1878,7 @@ document.addEventListener('click', () => Sound.wake(), true);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) Sound.softResume(); });
 window.addEventListener('focus', () => Sound.softResume());
 
+Settings.init();
 start();
 
 // Offline caching (only works when served over https, e.g. GitHub Pages)
