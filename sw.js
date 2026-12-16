@@ -1,6 +1,6 @@
 // SHMUP service worker: keeps the app working offline AND picks up new versions by itself.
 // Keep VERSION in sync with APP_VERSION in index.html (bump both on every update).
-const VERSION = 'v13';
+const VERSION = 'v14';
 const CACHE = 'shmup-' + VERSION;
 const FILES = ['./index.html', './icon.png', './icon-512.png', './manifest.json'];
 

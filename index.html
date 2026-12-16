@@ -207,7 +207,7 @@
   #btn-fat.squish { animation: squish .35s ease-out; }
 
   /* ---------- ULTRA FAT STACK (press the butt 5 times, fast) ---------- */
-  #btn-fat span.ultra { display: flex; flex-direction: column; align-items: center; line-height: 1; font-size: calc(min(26vw, 11vh) * 0.22); }
+  #btn-fat span.ultra { direction: ltr; display: flex; flex-direction: row; align-items: center; gap: .3em; line-height: 1; font-size: calc(min(26vw, 11vh) * 0.22); }
   #btn-fat .w { display: block; opacity: 0; transform: scale(2.6); transition: opacity .18s ease-out, transform .3s cubic-bezier(.2,1.6,.4,1); }
   #btn-fat .w.on { opacity: 1; transform: none; }
   #btn-fat.spraying svg  { animation: rumbleSvg .09s linear infinite; }
@@ -224,6 +224,7 @@
     50% { transform: translate(2px, 8%); }
     75% { transform: translate(-1px, 9%); }
   }
+  #drainfx { display: none; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
   #poop { display: none; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; }
   #drain {
     display: none; position: absolute; z-index: 6; left: 0; right: 0; margin-inline: auto;
@@ -460,6 +461,7 @@
   <button id="btn-press" class="btn btn-primary">לחצתי!</button>
   <button id="btn-flip" class="btn btn-secondary">התקלתי!</button>
   <canvas id="poop"></canvas>
+  <canvas id="drainfx"></canvas>
   <div id="drain"></div>
   <button id="btn-fat" class="btn" aria-label="FAT STACK">
     <svg viewBox="0 0 200 104" aria-hidden="true" focusable="false">
@@ -539,10 +541,10 @@ const SWIRL_MS = 1300;
 const HOLE_VW = 52;   // size of the clear circle in the middle of the speed lines (matches --hole in the CSS)
 
 // Shown small on the intro screen so you can see which version a phone is running. Keep in sync with sw.js.
-const APP_VERSION = 'v13';
+const APP_VERSION = 'v14';
 
-// ULTRA FAT STACK: press the FAT STACK butt `presses` times, each within `chainGap` ms of the last. Times in ms.
-const EGG = { presses: 5, chainGap: 700, move: 900, wordGap: 380, spray: 2800, hold: 300, drainIn: 450, drain: 1400 };
+// ULTRA FAT STACK: press the FAT STACK butt `presses` times (10), each within `chainGap` ms of the last. Times in ms.
+const EGG = { presses: 10, chainGap: 700, move: 900, wordGap: 380, spray: 2800, hold: 300, drainIn: 450, drain: 1800 };
 const RAINBOW_SECONDS = 6;
 const ENTER_GAIN = 0.8;
 
@@ -832,10 +834,11 @@ const Sound = (() => {
       if (master && ctx) { try { master.gain.setTargetAtTime(0.9 * userVol, ctx.currentTime, 0.02); } catch (e) { master.gain.value = 0.9 * userVol; } }
     },
     preview() { whenRunning(() => { if (pressBuf) playBuffer(pressBuf, 0, 1); }); },
-    gurgle() {                           // water swirling down a drain
+    gurgle(sec) {                        // water swirling down a drain
+      const d = sec || 1.5;
       whenRunning(() => {
-        noise({ t: 0, dur: 1.5, vol: 0.22, vEnd: 0.01, ftype: 'bandpass', f0: 1800, f1: 160, q: 3 });
-        tone({ type: 'sine', f0: 240, f1: 55, t: 0, dur: 1.5, vol: 0.14, vib: 7, depth: 30 });
+        noise({ t: 0, dur: d, vol: 0.22, vEnd: 0.01, ftype: 'bandpass', f0: 1800, f1: 160, q: 3 });
+        tone({ type: 'sine', f0: 240, f1: 55, t: 0, dur: d, vol: 0.14, vib: 7, depth: 30 });
       });
     },
     playTheme() { startTheme(); try { if (ctx && ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {} },
@@ -1517,26 +1520,43 @@ const View = (() => {
    ============================================================ */
 const Egg = (() => {
   const $ = id => document.getElementById(id);
-  const btn = $('btn-fat'), label = btn.querySelector('span'), cv = $('poop'), drainEl = $('drain');
+  const btn = $('btn-fat'), label = btn.querySelector('span'), cv = $('poop'), fxCv = $('drainfx'), drainEl = $('drain');
   const g = cv.getContext('2d');
   const stick = document.createElement('canvas'), sg = stick.getContext('2d');   // everything that has landed
-  const BROWNS = ['#5a361a', '#6b4423', '#7a4e28', '#4d2e15'];
-  const GRAV = 1800;                                                            // px/s² for the flying poop
-  let timers = [], anims = [], raf = 0, running = false, onDone = null;
-  let sprite = null, sc = 1, cell = 56, cols = 0, rows = 0, free = [], parts = [];
+  const GRAV = 1800;                                                            // px/s² for the flying goop
+  let timers = [], anims = [], raf = 0, running = false, onDone = null, moveAnim = null, orbitRaf = 0;
+  let blobs = [], sc = 1, cell = 56, cols = 0, rows = 0, free = [], parts = [];
   let mv = { dx: 0, dy: 0, s: 1 };
   let spraying = false, finished = false, sprayStart = 0, lastT = 0, acc = 0, fillAlpha = 0, sx0 = 0, sy0 = 0;
 
   const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
   const anim = (el, kf, opt) => { const a = el.animate(kf, opt); anims.push(a); return a; };
 
-  function makeSprite() {                    // the poop picture, drawn once (system emoji: no files needed)
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const x = c.getContext('2d');
-    x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.font = '100px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-    x.fillText('\u{1F4A9}', 64, 70);
-    return c;
+  /* ---------- goop pictures: lumpy brown blobs with a little shine (drawn once, no files) ---------- */
+  function makeBlobs() {
+    const shades = [['#9a6a3a', '#6b4423', '#4a2c14'], ['#8c5e32', '#643f20', '#432712'],
+                    ['#a3733f', '#744a26', '#52301a'], ['#865830', '#5d3a1c', '#3f2411']];
+    const out = [];
+    for (let v = 0; v < 8; v++) {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d'), sh = shades[v % shades.length];
+      const gr = x.createRadialGradient(50, 46, 6, 64, 64, 62);
+      gr.addColorStop(0, sh[0]); gr.addColorStop(0.55, sh[1]); gr.addColorStop(1, sh[2]);
+      x.fillStyle = gr;
+      x.beginPath();
+      const lumps = 6 + ((Math.random() * 3) | 0);
+      for (let i = 0; i < lumps; i++) {
+        const a = (i / lumps) * 6.283 + Math.random() * 0.4, d = 14 + Math.random() * 14, r = 20 + Math.random() * 14;
+        const cx = 64 + Math.cos(a) * d, cy = 64 + Math.sin(a) * d;
+        x.moveTo(cx + r, cy); x.arc(cx, cy, r, 0, 6.283);
+      }
+      x.moveTo(94, 64); x.arc(64, 64, 30, 0, 6.283);
+      x.fill();
+      x.fillStyle = 'rgba(255,230,190,.22)'; x.beginPath(); x.ellipse(46, 44, 14, 8, -0.6, 0, 6.283); x.fill();
+      x.fillStyle = 'rgba(255,240,210,.18)'; x.beginPath(); x.ellipse(78, 38, 6, 3.5, -0.3, 0, 6.283); x.fill();
+      out.push(c);
+    }
+    return out;
   }
 
   function prepareCanvas() {
@@ -1557,20 +1577,17 @@ const Egg = (() => {
     const T = 0.5 + Math.random() * 0.35;
     parts.push({ sx, sy, tx, ty, T, t: 0,
       vx: (tx - sx) / T, vy: (ty - sy - 0.5 * GRAV * T * T) / T,
-      size: 64 + Math.random() * 44, rot: Math.random() * 6.28, spin: (Math.random() - 0.5) * 10 });
+      size: 70 + Math.random() * 50, blob: blobs[(Math.random() * blobs.length) | 0] });
   }
 
-  function stamp(x, y, size) {               // a landed poop: a brown splat with the poop on top
+  function stamp(x, y, size) {               // a landed blob, with a few splashes around it
     const s = size * sc;
-    sg.save(); sg.translate(x * sc, y * sc);
-    sg.fillStyle = BROWNS[(Math.random() * BROWNS.length) | 0];
+    sg.save(); sg.translate(x * sc, y * sc); sg.rotate(Math.random() * 6.283);
+    sg.drawImage(blobs[(Math.random() * blobs.length) | 0], -s * 0.6, -s * 0.6, s * 1.2, s * 1.2);
     for (let i = 0; i < 3; i++) {
-      sg.beginPath();
-      sg.arc((Math.random() - 0.5) * s * 0.5, (Math.random() - 0.5) * s * 0.5, s * (0.42 + Math.random() * 0.2), 0, 6.283);
-      sg.fill();
+      const a = Math.random() * 6.283, d = s * (0.5 + Math.random() * 0.3), q = s * (0.18 + Math.random() * 0.2);
+      sg.drawImage(blobs[(Math.random() * blobs.length) | 0], Math.cos(a) * d - q / 2, Math.sin(a) * d - q / 2, q, q);
     }
-    sg.rotate(Math.random() * 6.28);
-    sg.drawImage(sprite, -s / 2, -s / 2, s, s);
     sg.restore();
   }
 
@@ -1579,11 +1596,12 @@ const Egg = (() => {
     g.clearRect(0, 0, cv.width, cv.height);
     if (fillAlpha > 0) { g.globalAlpha = fillAlpha; g.fillStyle = '#4d2e15'; g.fillRect(0, 0, cv.width, cv.height); g.globalAlpha = 1; }
     g.drawImage(stick, 0, 0);
-    for (const p of parts) {
+    for (const p of parts) {                 // flying goop is stretched along its direction of travel
+      const vy = p.vy + GRAV * p.t;
       const x = p.sx + p.vx * p.t, y = p.sy + p.vy * p.t + 0.5 * GRAV * p.t * p.t;
-      const s = p.size * (0.4 + 0.6 * Math.min(1, (p.t / p.T) * 2.2)) * sc;
-      g.save(); g.translate(x * sc, y * sc); g.rotate(p.rot + p.spin * p.t);
-      g.drawImage(sprite, -s / 2, -s / 2, s, s);
+      const s = p.size * (0.45 + 0.55 * Math.min(1, (p.t / p.T) * 2)) * sc;
+      g.save(); g.translate(x * sc, y * sc); g.rotate(Math.atan2(vy, p.vx)); g.scale(1.3, 0.85);
+      g.drawImage(p.blob, -s / 2, -s / 2, s, s);
       g.restore();
     }
   }
@@ -1594,7 +1612,7 @@ const Egg = (() => {
     if (spraying) {
       if (e >= EGG.spray) spraying = false;
       else {
-        acc += dt * (40 + 90 * (e / EGG.spray));      // poop per second, ramping up
+        acc += dt * (40 + 90 * (e / EGG.spray));      // goop per second, ramping up
         while (acc >= 1) { acc -= 1; spawn(); }
       }
     }
@@ -1609,10 +1627,137 @@ const Egg = (() => {
     raf = requestAnimationFrame(frame);
   }
 
-  function showWords() {
+  /* ---------- the drain: the goop is twisted and pulled down into it (WebGL) ---------- */
+  const Fx = (() => {
+    let gl = null, prog = null, tex = null, U = {}, ready = false, failed = false, fraf = 0, t0 = 0, dur = 1, dpx = 0, dpy = 0;
+    const VS = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+    const FS = `
+      #ifdef GL_FRAGMENT_PRECISION_HIGH
+      precision highp float;
+      #else
+      precision mediump float;
+      #endif
+      uniform vec2  u_res;
+      uniform vec2  u_drain;      // drain position in pixels (origin bottom-left)
+      uniform float u_t;          // 0..1
+      uniform sampler2D u_tex;    // the goop-covered screen
+      void main() {
+        vec2 p = gl_FragCoord.xy - u_drain;
+        float halfd = 0.5 * length(u_res);
+        float r = length(p) / halfd;
+        float ang0 = atan(p.y, p.x);
+
+        // everything is twisted around the drain, most strongly close to it...
+        float amt = 16.0 * pow(u_t, 1.25);
+        float w = 1.0 - clamp(r / 2.0, 0.0, 1.0);
+        float ang = amt * w * w;
+        float cs = cos(ang), sn = sin(ang);
+        vec2 q = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y);
+        q *= 1.0 + 2.6 * u_t * w;                         // ...and pulled in toward it
+        vec3 col = texture2D(u_tex, clamp((u_drain + q) / u_res, 0.0, 1.0)).rgb;
+
+        // flowing streaks, and darker where it falls into the hole
+        float streak = sin(atan(q.y, q.x) * 7.0 + log(length(q) / halfd + 0.03) * 5.0);
+        col *= 1.0 + 0.10 * streak * u_t * (1.0 - smoothstep(0.0, 1.3, r));
+        col *= 1.0 - 0.40 * smoothstep(0.30, 0.0, r) * u_t;
+
+        // the edge of the goop retreats toward the drain, wobbling as it goes
+        float Rv = 2.15 * pow(1.0 - u_t, 1.1) * (1.0 + 0.12 * sin(ang0 * 5.0 + amt * 0.35));
+        float alpha = 1.0 - smoothstep(Rv - 0.06, Rv, r);
+        gl_FragColor = vec4(col * alpha, alpha);
+      }`;
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('shader');
+      return sh;
+    }
+    function setup() {
+      gl = fxCv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false }) || fxCv.getContext('experimental-webgl');
+      if (!gl) return false;
+      prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+      gl.useProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'a');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      for (const n of ['u_res', 'u_drain', 'u_t', 'u_tex']) U[n] = gl.getUniformLocation(prog, n);
+      tex = gl.createTexture();
+      return true;
+    }
+    function fframe(now) {
+      const t = Math.min(1, (now - t0) / dur);
+      gl.viewport(0, 0, fxCv.width, fxCv.height);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform2f(U.u_res, fxCv.width, fxCv.height);
+      gl.uniform2f(U.u_drain, dpx, dpy);
+      gl.uniform1f(U.u_t, t);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (t < 1) fraf = requestAnimationFrame(fframe);
+    }
+    return {
+      // cx, cy = drain centre in CSS px; returns true if the effect is running
+      start(cx, cy, ms) {
+        if (failed) return false;
+        try {
+          if (!ready) { ready = setup(); if (!ready) { failed = true; return false; } }
+          const k = Math.min(window.devicePixelRatio || 1, 2) * 0.75;
+          fxCv.width = Math.max(64, Math.round(innerWidth * k));
+          fxCv.height = Math.max(64, Math.round(innerHeight * k));
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);      // the finished goop picture
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.uniform1i(U.u_tex, 0);
+          dpx = cx * k; dpy = (innerHeight - cy) * k; dur = ms; t0 = performance.now();
+          fxCv.style.display = 'block';
+          cancelAnimationFrame(fraf);
+          fframe(t0);
+          fraf = requestAnimationFrame(fframe);
+          return true;
+        } catch (err) { failed = true; fxCv.style.display = 'none'; return false; }
+      },
+      stop() { cancelAnimationFrame(fraf); fxCv.style.display = 'none'; },
+    };
+  })();
+
+  /* ---------- the butt is pulled down the drain too: it spirals in, shrinking and flattening ---------- */
+  function orbit(dcx, dcy, ms) {
+    const br = btn.getBoundingClientRect();
+    const c0x = br.left + br.width / 2, c0y = br.top + br.height / 2;
+    const ocx = c0x - mv.dx, ocy = c0y - mv.dy;                       // where the button sits when not transformed
+    const r0 = Math.hypot(c0x - dcx, c0y - dcy), th0 = Math.atan2(c0y - dcy, c0x - dcx);
+    if (moveAnim) { try { moveAnim.cancel(); } catch (e) {} moveAnim = null; }
+    const t0 = performance.now();
+    function step(now) {
+      const t = Math.min(1, (now - t0) / ms), u = Math.pow(t, 1.5);
+      const r = r0 * Math.pow(1 - u, 1.4), th = th0 + 3.2 * 6.283 * Math.pow(u, 1.2);
+      const x = dcx + r * Math.cos(th), y = dcy + r * Math.sin(th) * 0.7;
+      const k = mv.s * Math.pow(1 - u, 1.15);
+      btn.style.transform = `translate(${x - ocx}px, ${y - ocy}px) rotate(${(th - th0) * 57.3 * 0.5}deg) scale(${k}, ${k * (1 - 0.35 * u)})`;
+      if (t < 1) orbitRaf = requestAnimationFrame(step);
+    }
+    orbitRaf = requestAnimationFrame(step);
+  }
+
+  /* ---------- the sequence ---------- */
+  function showWords() {                     // ULTRA, FAT, STACK: in one row, one after the other
     label.classList.add('ultra');
     label.innerHTML = '<b class="w">ULTRA</b><b class="w">FAT</b><b class="w">STACK</b>';
-    label.querySelectorAll('.w').forEach((w, i) => later(() => w.classList.add('on'), i * EGG.wordGap));
+    label.style.fontSize = '';
+    const limit = btn.offsetWidth * 0.80, w = label.offsetWidth;     // never wider than the butt (whatever font the phone has)
+    if (w > limit) label.style.fontSize = (parseFloat(getComputedStyle(label).fontSize) * limit / w) + 'px';
+    label.querySelectorAll('.w').forEach((el, i) => later(() => el.classList.add('on'), i * EGG.wordGap));
   }
 
   function startSpray() {
@@ -1639,27 +1784,29 @@ const Egg = (() => {
   function suck() {
     const dr = drainEl.getBoundingClientRect();
     const dcx = dr.left + dr.width / 2, dcy = dr.top + dr.height / 2;
-    cv.style.transformOrigin = `${dcx}px ${dcy}px`;
-    anim(cv, [{ transform: 'rotate(0deg) scale(1)', borderRadius: '0%', offset: 0 },
-              { transform: 'rotate(-220deg) scale(.8)', borderRadius: '50%', offset: 0.4 },     // soon a round blob, not a rectangle
-              { transform: 'rotate(-540deg) scale(0)', borderRadius: '50%', offset: 1 }],
-         { duration: EGG.drain, easing: 'cubic-bezier(.55,0,.85,.35)', fill: 'forwards' });
-    const br = btn.getBoundingClientRect();                       // the butt goes down the drain too
-    const mx = mv.dx + (dcx - (br.left + br.width / 2)), my = mv.dy + (dcy - (br.top + br.height / 2));
-    anim(btn, [{ transform: `translate(${mv.dx}px,${mv.dy}px) rotate(0deg) scale(${mv.s})` },
-               { transform: `translate(${mx}px,${my}px) rotate(-720deg) scale(0)` }],
-         { duration: EGG.drain, easing: 'cubic-bezier(.55,0,.85,.35)', fill: 'forwards' });
-    Sound.gurgle();
+    if (Fx.start(dcx, dcy, EGG.drain)) {
+      cv.style.display = 'none';             // the WebGL picture takes over from the flat canvas
+    } else {                                 // fallback: the whole sheet spirals shut
+      cv.style.transformOrigin = `${dcx}px ${dcy}px`;
+      anim(cv, [{ transform: 'rotate(0deg) scale(1)', borderRadius: '0%', offset: 0 },
+                { transform: 'rotate(-220deg) scale(.8)', borderRadius: '50%', offset: 0.4 },
+                { transform: 'rotate(-540deg) scale(0)', borderRadius: '50%', offset: 1 }],
+           { duration: EGG.drain, easing: 'cubic-bezier(.55,0,.85,.35)', fill: 'forwards' });
+    }
+    orbit(dcx, dcy, EGG.drain);
+    Sound.gurgle(EGG.drain / 1000);
     later(finish, EGG.drain + 120);
   }
 
   function finish() {                        // everything is gone: the drain closes and the butt pops back
+    cancelAnimationFrame(orbitRaf); Fx.stop();
     anims.forEach(a => { try { a.cancel(); } catch (e) {} }); anims = [];
+    btn.style.transform = '';
     cv.style.display = 'none'; cv.style.transformOrigin = '';
     sg.clearRect(0, 0, stick.width, stick.height); parts = [];
-    label.classList.remove('ultra'); label.textContent = 'FAT STACK';
-    const close = anim(drainEl, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0)', opacity: 0 }],
-                       { duration: 300, easing: 'ease-in', fill: 'forwards' });
+    label.classList.remove('ultra'); label.style.fontSize = ''; label.textContent = 'FAT STACK';
+    anim(drainEl, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0)', opacity: 0 }],
+         { duration: 300, easing: 'ease-in', fill: 'forwards' });
     const pop = anim(btn, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }],
                      { duration: 500, easing: 'cubic-bezier(.2,1.6,.4,1)' });
     pop.onfinish = () => { const d = onDone; reset(); if (d) d(); };
@@ -1667,12 +1814,13 @@ const Egg = (() => {
 
   function reset() {
     timers.forEach(clearTimeout); timers = [];
-    cancelAnimationFrame(raf);
-    anims.forEach(a => { try { a.cancel(); } catch (e) {} }); anims = [];
+    cancelAnimationFrame(raf); cancelAnimationFrame(orbitRaf); Fx.stop();
+    anims.forEach(a => { try { a.cancel(); } catch (e) {} }); anims = []; moveAnim = null;
+    btn.style.transform = '';
     cv.style.display = 'none'; cv.style.transformOrigin = '';
     drainEl.style.display = 'none';
     btn.classList.remove('spraying');
-    label.classList.remove('ultra'); label.textContent = 'FAT STACK';
+    label.classList.remove('ultra'); label.style.fontSize = ''; label.textContent = 'FAT STACK';
     parts = []; spraying = false; finished = false; fillAlpha = 0;
     document.body.classList.remove('egg');
     running = false; onDone = null;
@@ -1685,15 +1833,15 @@ const Egg = (() => {
       if (running) return;
       running = true; onDone = done;
       document.body.classList.add('egg');
-      if (!sprite) sprite = makeSprite();
+      if (!blobs.length) blobs = makeBlobs();
       prepareCanvas();
       btn.classList.remove('squish');
-      // 1) the butt glides to the middle of the screen and grows
+      // 1) the butt glides to the middle of the screen and grows (almost the full width of the screen)
       const r0 = btn.getBoundingClientRect();
-      const tw = Math.min(innerWidth * 0.74, 380), s = tw / r0.width;
+      const tw = Math.min(innerWidth * 0.94, 460), s = tw / r0.width;
       const cx = innerWidth / 2, cy = innerHeight * 0.46;
       mv = { dx: cx - (r0.left + r0.width / 2), dy: cy - (r0.top + r0.height / 2), s };
-      anim(btn, [{ transform: 'translate(0px,0px) scale(1)' }, { transform: `translate(${mv.dx}px,${mv.dy}px) scale(${s})` }],
+      moveAnim = anim(btn, [{ transform: 'translate(0px,0px) scale(1)' }, { transform: `translate(${mv.dx}px,${mv.dy}px) scale(${s})` }],
            { duration: EGG.move, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'forwards' });
       // 2) ULTRA, FAT, STACK appear one after the other
       const wordsAt = EGG.move * 0.5;
